@@ -513,7 +513,7 @@
 
             const [salesText, cardText, purchaseText, extPurchaseText, extSalesText, nujenPurchaseText, nujenSalesText, extInvPurchaseText, extInvSalesText, extInvAddPurchaseItems] = await Promise.all(fetches);
 
-            const cutoffDate = "2026/11/30";
+            const cutoffDate = "2026/12/31";
             function filterCutoff(d, dateField) {
                 if (!d[dateField]) return true;
                 const clean = d[dateField].split(' ')[0].replace(/-/g, '/');
