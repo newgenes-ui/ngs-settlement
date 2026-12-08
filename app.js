@@ -1120,6 +1120,54 @@
         return sign + Math.abs(amount).toLocaleString() + '원';
     }
 
+    function formatCommaNumber(amount) {
+        const num = Number(amount);
+        if (!Number.isFinite(num)) return '0';
+        return Math.trunc(num).toLocaleString();
+    }
+
+    function parseCommaNumber(val) {
+        const cleaned = String(val ?? '').replace(/[^0-9-]/g, '');
+        if (cleaned === '' || cleaned === '-') return 0;
+        return parseInt(cleaned, 10) || 0;
+    }
+
+    function formatInputWithCursor(input) {
+        const raw = input.value;
+        const selStart = input.selectionStart ?? raw.length;
+        const isNegative = raw.trim().startsWith('-');
+        const digitsOnly = raw.replace(/[^0-9]/g, '');
+
+        if (digitsOnly === '') {
+            input.value = isNegative ? '-' : '';
+            return;
+        }
+
+        const num = parseInt(digitsOnly, 10) * (isNegative ? -1 : 1);
+        const formatted = num.toLocaleString();
+
+        const beforeCursor = raw.slice(0, selStart);
+        let tokensBefore = beforeCursor.replace(/[^0-9]/g, '').length;
+        if (isNegative && beforeCursor.includes('-')) tokensBefore += 1;
+
+        input.value = formatted;
+
+        let newPos = 0;
+        let seen = 0;
+        for (let i = 0; i < formatted.length; i++) {
+            if (seen >= tokensBefore) break;
+            if (/[0-9-]/.test(formatted[i])) {
+                seen++;
+            }
+            newPos = i + 1;
+        }
+        try {
+            input.setSelectionRange(newPos, newPos);
+        } catch (err) {
+            // ignore
+        }
+    }
+
     function showToast(message) {
         let toast = document.getElementById('app-toast');
         if (!toast) {
@@ -2217,14 +2265,14 @@
             if (selectedMonth) {
                 const row = state.vatCardData.find(r => r.month === selectedMonth);
                 if (row) {
-                    dedCountInput.value = row.dedCount !== undefined ? row.dedCount : 0;
-                    if (dedTotalInput) dedTotalInput.value = row.dedTotal !== undefined ? row.dedTotal : ((row.dedSupply || 0) + (row.dedTax || 0));
-                    dedSupplyInput.value = row.dedSupply !== undefined ? row.dedSupply : 0;
-                    dedTaxInput.value = row.dedTax !== undefined ? row.dedTax : 0;
-                    totCountInput.value = row.totCount !== undefined ? row.totCount : 0;
-                    if (totTotalInput) totTotalInput.value = row.totTotal !== undefined ? row.totTotal : ((row.totSupply || 0) + (row.totTax || 0));
-                    totSupplyInput.value = row.totSupply !== undefined ? row.totSupply : 0;
-                    totTaxInput.value = row.totTax !== undefined ? row.totTax : 0;
+                    dedCountInput.value = formatCommaNumber(row.dedCount !== undefined ? row.dedCount : 0);
+                    if (dedTotalInput) dedTotalInput.value = formatCommaNumber(row.dedTotal !== undefined ? row.dedTotal : ((row.dedSupply || 0) + (row.dedTax || 0)));
+                    dedSupplyInput.value = formatCommaNumber(row.dedSupply !== undefined ? row.dedSupply : 0);
+                    dedTaxInput.value = formatCommaNumber(row.dedTax !== undefined ? row.dedTax : 0);
+                    totCountInput.value = formatCommaNumber(row.totCount !== undefined ? row.totCount : 0);
+                    if (totTotalInput) totTotalInput.value = formatCommaNumber(row.totTotal !== undefined ? row.totTotal : ((row.totSupply || 0) + (row.totTax || 0)));
+                    totSupplyInput.value = formatCommaNumber(row.totSupply !== undefined ? row.totSupply : 0);
+                    totTaxInput.value = formatCommaNumber(row.totTax !== undefined ? row.totTax : 0);
                 } else {
                     // 데이터 없으면 비움
                     dedCountInput.value = '';
@@ -2239,80 +2287,90 @@
             }
         });
 
+        // 건수 입력 콤마 포맷팅
+        dedCountInput.addEventListener('input', e => formatInputWithCursor(e.target));
+        totCountInput.addEventListener('input', e => formatInputWithCursor(e.target));
+
         // 공제대상 - 총금액 입력 시 공급가액, 세액 자동 분리 계산
         if (dedTotalInput) {
             dedTotalInput.addEventListener('input', e => {
+                formatInputWithCursor(e.target);
                 const raw = e.target.value.trim();
-                if (raw === '') {
+                if (raw === '' || raw === '-') {
                     dedSupplyInput.value = '';
                     dedTaxInput.value = '';
                     return;
                 }
-                const total = parseInt(raw, 10) || 0;
+                const total = parseCommaNumber(raw);
                 const supply = Math.round(total / 1.1);
                 const tax = total - supply;
-                dedSupplyInput.value = supply;
-                dedTaxInput.value = tax;
+                dedSupplyInput.value = formatCommaNumber(supply);
+                dedTaxInput.value = formatCommaNumber(tax);
             });
         }
 
         // 공제대상 - 공급가액 입력 시 세액 및 총금액 자동 계산
         dedSupplyInput.addEventListener('input', e => {
+            formatInputWithCursor(e.target);
             const raw = e.target.value.trim();
-            if (raw === '') {
+            if (raw === '' || raw === '-') {
                 dedTaxInput.value = '';
                 if (dedTotalInput) dedTotalInput.value = '';
                 return;
             }
-            const supply = parseInt(raw, 10) || 0;
+            const supply = parseCommaNumber(raw);
             const tax = Math.round(supply * 0.1);
-            dedTaxInput.value = tax;
-            if (dedTotalInput) dedTotalInput.value = supply + tax;
+            dedTaxInput.value = formatCommaNumber(tax);
+            if (dedTotalInput) dedTotalInput.value = formatCommaNumber(supply + tax);
         });
 
         // 공제대상 - 세액 직접 수정 시 총금액 재계산
         dedTaxInput.addEventListener('input', e => {
-            const supply = parseInt(dedSupplyInput.value, 10) || 0;
-            const tax = parseInt(e.target.value, 10) || 0;
-            if (dedTotalInput) dedTotalInput.value = supply + tax;
+            formatInputWithCursor(e.target);
+            const supply = parseCommaNumber(dedSupplyInput.value);
+            const tax = parseCommaNumber(e.target.value);
+            if (dedTotalInput) dedTotalInput.value = formatCommaNumber(supply + tax);
         });
 
         // 전체 - 총금액 입력 시 공급가액, 세액 자동 분리 계산
         if (totTotalInput) {
             totTotalInput.addEventListener('input', e => {
+                formatInputWithCursor(e.target);
                 const raw = e.target.value.trim();
-                if (raw === '') {
+                if (raw === '' || raw === '-') {
                     totSupplyInput.value = '';
                     totTaxInput.value = '';
                     return;
                 }
-                const total = parseInt(raw, 10) || 0;
+                const total = parseCommaNumber(raw);
                 const supply = Math.round(total / 1.1);
                 const tax = total - supply;
-                totSupplyInput.value = supply;
-                totTaxInput.value = tax;
+                totSupplyInput.value = formatCommaNumber(supply);
+                totTaxInput.value = formatCommaNumber(tax);
             });
         }
 
         // 전체 - 공급가액 입력 시 세액 및 총금액 자동 계산
         totSupplyInput.addEventListener('input', e => {
+            formatInputWithCursor(e.target);
             const raw = e.target.value.trim();
-            if (raw === '') {
+            if (raw === '' || raw === '-') {
                 totTaxInput.value = '';
                 if (totTotalInput) totTotalInput.value = '';
                 return;
             }
-            const supply = parseInt(raw, 10) || 0;
+            const supply = parseCommaNumber(raw);
             const tax = Math.round(supply * 0.1);
-            totTaxInput.value = tax;
-            if (totTotalInput) totTotalInput.value = supply + tax;
+            totTaxInput.value = formatCommaNumber(tax);
+            if (totTotalInput) totTotalInput.value = formatCommaNumber(supply + tax);
         });
 
         // 전체 - 세액 직접 수정 시 총금액 재계산
         totTaxInput.addEventListener('input', e => {
-            const supply = parseInt(totSupplyInput.value, 10) || 0;
-            const tax = parseInt(e.target.value, 10) || 0;
-            if (totTotalInput) totTotalInput.value = supply + tax;
+            formatInputWithCursor(e.target);
+            const supply = parseCommaNumber(totSupplyInput.value);
+            const tax = parseCommaNumber(e.target.value);
+            if (totTotalInput) totTotalInput.value = formatCommaNumber(supply + tax);
         });
 
         // 비우기 버튼
@@ -2337,15 +2395,15 @@
                 return;
             }
 
-            const dedCount = parseInt(dedCountInput.value, 10) || 0;
-            const dedSupply = parseInt(dedSupplyInput.value, 10) || 0;
-            const dedTax = parseInt(dedTaxInput.value, 10) || 0;
-            const dedTotal = dedTotalInput && dedTotalInput.value !== '' ? (parseInt(dedTotalInput.value, 10) || 0) : (dedSupply + dedTax);
+            const dedCount = parseCommaNumber(dedCountInput.value);
+            const dedSupply = parseCommaNumber(dedSupplyInput.value);
+            const dedTax = parseCommaNumber(dedTaxInput.value);
+            const dedTotal = dedTotalInput && dedTotalInput.value.trim() !== '' ? parseCommaNumber(dedTotalInput.value) : (dedSupply + dedTax);
 
-            const totCount = parseInt(totCountInput.value, 10) || 0;
-            const totSupply = parseInt(totSupplyInput.value, 10) || 0;
-            const totTax = parseInt(totTaxInput.value, 10) || 0;
-            const totTotal = totTotalInput && totTotalInput.value !== '' ? (parseInt(totTotalInput.value, 10) || 0) : (totSupply + totTax);
+            const totCount = parseCommaNumber(totCountInput.value);
+            const totSupply = parseCommaNumber(totSupplyInput.value);
+            const totTax = parseCommaNumber(totTaxInput.value);
+            const totTotal = totTotalInput && totTotalInput.value.trim() !== '' ? parseCommaNumber(totTotalInput.value) : (totSupply + totTax);
 
             let row = state.vatCardData.find(r => r.month === monthVal);
             if (row) {
@@ -4748,11 +4806,11 @@
             tfoot.innerHTML = `
                 <tr>
                     <td class="text-center" style="text-align:center; border-right:1px solid var(--border-subtle); font-weight: 600;">합계</td>
-                    <td class="text-right" style="text-align:right; font-weight: 600;">${totalDedCount}</td>
+                    <td class="text-right" style="text-align:right; font-weight: 600;">${formatCommaNumber(totalDedCount)}</td>
                     <td class="text-right" style="text-align:right; font-weight: 600;">${formatCurrency(totalDedSupply)}</td>
                     <td class="text-right" style="text-align:right; font-weight: 600;">${formatCurrency(totalDedTax)}</td>
                     <td class="text-right" style="text-align:right; border-right:1px solid var(--border-subtle); font-weight: 600;">${formatCurrency(totalDedTotal)}</td>
-                    <td class="text-right" style="text-align:right; font-weight: 600;">${totalTotCount}</td>
+                    <td class="text-right" style="text-align:right; font-weight: 600;">${formatCommaNumber(totalTotCount)}</td>
                     <td class="text-right" style="text-align:right; font-weight: 600;">${formatCurrency(totalTotSupply)}</td>
                     <td class="text-right" style="text-align:right; font-weight: 600;">${formatCurrency(totalTotTax)}</td>
                     <td class="text-right" style="text-align:right; font-weight: 600;">${formatCurrency(totalTotTotal)}</td>
@@ -4763,34 +4821,36 @@
         // 4. 테이블 바디 그리기
         tbody.innerHTML = '';
         activeVatCardData.forEach((row) => {
+            const dedTotalVal = row.dedTotal !== undefined ? row.dedTotal : ((row.dedSupply || 0) + (row.dedTax || 0));
+            const totTotalVal = row.totTotal !== undefined ? row.totTotal : ((row.totSupply || 0) + (row.totTax || 0));
             const tr = document.createElement('tr');
             tr.innerHTML = `
                 <td class="text-center" style="text-align:center; border-right:1px solid var(--border-subtle); font-weight:500;">${row.month}</td>
                 
                 <td class="text-right" style="text-align:right; padding: 2px 4px;">
-                    <input type="number" class="vat-input" data-month="${row.month}" data-field="dedCount" value="${row.dedCount || 0}">
+                    <input type="text" inputmode="numeric" class="vat-input vat-input-count" data-month="${row.month}" data-field="dedCount" value="${formatCommaNumber(row.dedCount || 0)}">
                 </td>
                 <td class="text-right" style="text-align:right; padding: 2px 4px;">
-                    <input type="number" class="vat-input" data-month="${row.month}" data-field="dedSupply" value="${row.dedSupply || 0}">
+                    <input type="text" inputmode="numeric" class="vat-input" data-month="${row.month}" data-field="dedSupply" value="${formatCommaNumber(row.dedSupply || 0)}">
                 </td>
                 <td class="text-right" style="text-align:right; padding: 2px 4px;">
-                    <input type="number" class="vat-input" data-month="${row.month}" data-field="dedTax" value="${row.dedTax || 0}">
+                    <input type="text" inputmode="numeric" class="vat-input" data-month="${row.month}" data-field="dedTax" value="${formatCommaNumber(row.dedTax || 0)}">
                 </td>
                 <td class="text-right" style="text-align:right; border-right:1px solid var(--border-subtle); padding: 2px 4px;">
-                    <input type="number" class="vat-input" data-month="${row.month}" data-field="dedTotal" value="${row.dedTotal || 0}" style="font-weight:600; color:var(--accent-indigo);">
+                    <input type="text" inputmode="numeric" class="vat-input" data-month="${row.month}" data-field="dedTotal" value="${formatCommaNumber(dedTotalVal)}" style="font-weight:600; color:var(--accent-indigo);">
                 </td>
                 
                 <td class="text-right" style="text-align:right; padding: 2px 4px;">
-                    <input type="number" class="vat-input" data-month="${row.month}" data-field="totCount" value="${row.totCount || 0}">
+                    <input type="text" inputmode="numeric" class="vat-input vat-input-count" data-month="${row.month}" data-field="totCount" value="${formatCommaNumber(row.totCount || 0)}">
                 </td>
                 <td class="text-right" style="text-align:right; padding: 2px 4px;">
-                    <input type="number" class="vat-input" data-month="${row.month}" data-field="totSupply" value="${row.totSupply || 0}">
+                    <input type="text" inputmode="numeric" class="vat-input" data-month="${row.month}" data-field="totSupply" value="${formatCommaNumber(row.totSupply || 0)}">
                 </td>
                 <td class="text-right" style="text-align:right; padding: 2px 4px;">
-                    <input type="number" class="vat-input" data-month="${row.month}" data-field="totTax" value="${row.totTax || 0}">
+                    <input type="text" inputmode="numeric" class="vat-input" data-month="${row.month}" data-field="totTax" value="${formatCommaNumber(row.totTax || 0)}">
                 </td>
                 <td class="text-right" style="text-align:right; padding: 2px 4px;">
-                    <input type="number" class="vat-input" data-month="${row.month}" data-field="totTotal" value="${row.totTotal || 0}" style="font-weight:600;">
+                    <input type="text" inputmode="numeric" class="vat-input" data-month="${row.month}" data-field="totTotal" value="${formatCommaNumber(totTotalVal)}" style="font-weight:600;">
                 </td>
             `;
             tbody.appendChild(tr);
@@ -4801,10 +4861,10 @@
         // 5. 실시간 입력 이벤트 바인딩
         tbody.querySelectorAll('.vat-input').forEach(input => {
             input.addEventListener('input', e => {
+                formatInputWithCursor(e.target);
                 const month = e.target.dataset.month;
                 const field = e.target.dataset.field;
-                const raw = e.target.value.trim();
-                const value = parseInt(raw, 10) || 0;
+                const value = parseCommaNumber(e.target.value);
 
                 const row = state.vatCardData.find(r => r.month === month);
                 if (row) {
@@ -4814,42 +4874,42 @@
                         row.dedTax = value - row.dedSupply;
                         const sInput = tbody.querySelector(`input[data-month="${month}"][data-field="dedSupply"]`);
                         const tInput = tbody.querySelector(`input[data-month="${month}"][data-field="dedTax"]`);
-                        if (sInput) sInput.value = row.dedSupply;
-                        if (tInput) tInput.value = row.dedTax;
+                        if (sInput) sInput.value = formatCommaNumber(row.dedSupply);
+                        if (tInput) tInput.value = formatCommaNumber(row.dedTax);
                     } else if (field === 'totTotal') {
                         row.totTotal = value;
                         row.totSupply = Math.round(value / 1.1);
                         row.totTax = value - row.totSupply;
                         const sInput = tbody.querySelector(`input[data-month="${month}"][data-field="totSupply"]`);
                         const tInput = tbody.querySelector(`input[data-month="${month}"][data-field="totTax"]`);
-                        if (sInput) sInput.value = row.totSupply;
-                        if (tInput) tInput.value = row.totTax;
+                        if (sInput) sInput.value = formatCommaNumber(row.totSupply);
+                        if (tInput) tInput.value = formatCommaNumber(row.totTax);
                     } else if (field === 'dedSupply') {
                         row.dedSupply = value;
                         row.dedTax = Math.round(value * 0.1);
                         row.dedTotal = value + row.dedTax;
                         const tInput = tbody.querySelector(`input[data-month="${month}"][data-field="dedTax"]`);
                         const totInput = tbody.querySelector(`input[data-month="${month}"][data-field="dedTotal"]`);
-                        if (tInput) tInput.value = row.dedTax;
-                        if (totInput) totInput.value = row.dedTotal;
+                        if (tInput) tInput.value = formatCommaNumber(row.dedTax);
+                        if (totInput) totInput.value = formatCommaNumber(row.dedTotal);
                     } else if (field === 'totSupply') {
                         row.totSupply = value;
                         row.totTax = Math.round(value * 0.1);
                         row.totTotal = value + row.totTax;
                         const tInput = tbody.querySelector(`input[data-month="${month}"][data-field="totTax"]`);
                         const totInput = tbody.querySelector(`input[data-month="${month}"][data-field="totTotal"]`);
-                        if (tInput) tInput.value = row.totTax;
-                        if (totInput) totInput.value = row.totTotal;
+                        if (tInput) tInput.value = formatCommaNumber(row.totTax);
+                        if (totInput) totInput.value = formatCommaNumber(row.totTotal);
                     } else if (field === 'dedTax') {
                         row.dedTax = value;
                         row.dedTotal = (row.dedSupply || 0) + value;
                         const totInput = tbody.querySelector(`input[data-month="${month}"][data-field="dedTotal"]`);
-                        if (totInput) totInput.value = row.dedTotal;
+                        if (totInput) totInput.value = formatCommaNumber(row.dedTotal);
                     } else if (field === 'totTax') {
                         row.totTax = value;
                         row.totTotal = (row.totSupply || 0) + value;
                         const totInput = tbody.querySelector(`input[data-month="${month}"][data-field="totTotal"]`);
-                        if (totInput) totInput.value = row.totTotal;
+                        if (totInput) totInput.value = formatCommaNumber(row.totTotal);
                     } else {
                         row[field] = value;
                     }
@@ -4857,6 +4917,10 @@
                     updateVatCalculations();
                     localStorage.setItem('vat_card_data', JSON.stringify(state.vatCardData));
                 }
+            });
+
+            input.addEventListener('blur', e => {
+                e.target.value = formatCommaNumber(parseCommaNumber(e.target.value));
             });
         });
 

@@ -1054,17 +1054,22 @@ body {
 
 /* ===== VAT View Styles ===== */
 .vat-input {
-    width: 90px;
+    width: 115px;
     border: 1px solid transparent;
     background: transparent;
     text-align: right;
     font-family: inherit;
     font-size: inherit;
     font-weight: 500;
+    font-feature-settings: 'tnum';
+    font-variant-numeric: tabular-nums;
     color: var(--text-primary);
     padding: 4px 6px;
     border-radius: 4px;
     transition: all 0.15s ease-in-out;
+}
+.vat-input.vat-input-count {
+    width: 68px;
 }
 .vat-input:hover {
     border-color: var(--border-subtle);
