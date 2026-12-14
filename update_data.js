@@ -516,7 +516,7 @@ function processExtInventoryFiles() {
         }
     }
 
-    // 2. 판매현황 파일 감지 및 병합 (우선순위: 11월11일 EXT 중간판매현황 > EXT판매현황_11.11 > 기타)
+    // 2. 판매현황 파일 감지 및 병합 (우선순위: 판매현황 및 구매단가 > 중간판매현황 > EXT판매현황_11.11 > 기타)
     function isExtItem(code, name) {
         if (!code && !name) return false;
         const c = (code || '').toUpperCase().replace(/[\s\-_]/g, '');
@@ -527,7 +527,9 @@ function processExtInventoryFiles() {
     }
 
     let salesFiles = allFiles.filter(f => f.includes('판매') && (f.endsWith('.csv') || f.endsWith('.xlsx')) && !f.includes('기초') && f !== '판매현황_수정.csv');
-    if (salesFiles.some(f => f.includes('중간판매현황'))) {
+    if (salesFiles.some(f => f.includes('판매현황 및 구매단가'))) {
+        salesFiles = salesFiles.filter(f => f.includes('판매현황 및 구매단가'));
+    } else if (salesFiles.some(f => f.includes('중간판매현황'))) {
         salesFiles = salesFiles.filter(f => f.includes('중간판매현황'));
     } else if (salesFiles.some(f => f.includes('EXT판매현황_11.11'))) {
         salesFiles = salesFiles.filter(f => f.includes('EXT판매현황_11.11'));
@@ -581,6 +583,7 @@ function processExtInventoryFiles() {
                     const code = String(codeIdx !== -1 ? row[codeIdx] : (row[8] || '')).trim();
                     const name = String(nameIdx !== -1 ? row[nameIdx] : (row[9] || '')).trim();
                     if (!code) continue;
+                    if (qty === 0 && supply === 0 && tax === 0 && total === 0) continue;
 
                     const key = `${dateNo}_${code}_${i}`;
                     salesMap.set(key, { dateNo, buyer, collection, qty, price, supply, tax, total, code, name });

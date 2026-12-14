@@ -350,6 +350,8 @@
                 }
             }
 
+            if (qty === 0 && supplyAmount === 0 && taxAmount === 0 && totalAmount === 0) continue;
+
             items.push({
                 dateNo: rawDate,
                 buyer,
@@ -469,8 +471,7 @@
                 fetch(encodeURI(`EXT재고관리/EXT 기초매입 신규.csv?v=${t}`)).then(r => r.ok ? r.text() : null).catch(() => null),
                 (async () => {
                     const candidateFiles = [
-                        `EXT재고관리/11월11일 EXT 중간판매현황.csv?v=${t}`,
-                        `EXT재고관리/EXT판매현황_11.11.csv?v=${t}`,
+                        `EXT재고관리/판매현황 및 구매단가.csv?v=${t}`,
                         `EXT재고관리/판매현황_수정.csv?v=${t}`,
                         `EXT재고관리/판매현황.csv?v=${t}`
                     ];
@@ -801,7 +802,7 @@
                 }
             }
 
-            // 9. EXT 재고관리 - 판매현황(실적) 데이터 로드 (기존 캐시 삭제 및 11월11일 EXT 중간판매현황 데이터로 완전 교체)
+            // 9. EXT 재고관리 - 판매현황(실적) 데이터 로드 (기존 캐시 삭제 및 판매현황 및 구매단가 데이터로 완전 교체)
             let serverSalesItems = [];
             if (extInvSalesText) {
                 serverSalesItems = parseExtInvSalesCSV(extInvSalesText);
