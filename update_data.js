@@ -580,8 +580,11 @@ function processExtInventoryFiles() {
                     const tax = parseAmount(taxIdx !== -1 ? row[taxIdx] : row[6]);
                     let total = parseAmount(totalIdx !== -1 ? row[totalIdx] : row[7]);
                     if (!total && (supply || tax)) total = supply + tax;
-                    const code = String(codeIdx !== -1 ? row[codeIdx] : (row[8] || '')).trim();
+                    let code = String(codeIdx !== -1 ? row[codeIdx] : (row[8] || '')).trim();
                     const name = String(nameIdx !== -1 ? row[nameIdx] : (row[9] || '')).trim();
+                    if (!code && (name.includes('데모') || name.toLowerCase().includes('demo'))) {
+                        code = 'EXT1000S(Demo)';
+                    }
                     if (!code) continue;
                     if (qty === 0 && supply === 0 && tax === 0 && total === 0) continue;
 

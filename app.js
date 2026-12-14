@@ -298,12 +298,15 @@
             const rawDate = dateIdx !== -1 ? v[dateIdx] : v[0];
             if (!rawDate) continue;
 
-            const rawCode = codeIdx !== -1 ? v[codeIdx] : v[2];
-            const code = normalizeExtCode(rawCode);
-            if (!code || code === 'AA' || code === 'A') continue;
-
             const buyer = (buyerIdx !== -1 ? v[buyerIdx] : v[1]) || '';
             const name = (nameIdx !== -1 ? v[nameIdx] : v[3]) || '';
+
+            const rawCode = codeIdx !== -1 ? v[codeIdx] : v[2];
+            let code = normalizeExtCode(rawCode);
+            if (!code && (name.includes('데모') || name.toLowerCase().includes('demo'))) {
+                code = 'EXT1000S(Demo)';
+            }
+            if (!code || code === 'AA' || code === 'A') continue;
 
             // EXT 품목 필터링: 비EXT 품목 완전 제외
             const normClean = (code || '').toUpperCase().replace(/[\s\-_]/g, '');
