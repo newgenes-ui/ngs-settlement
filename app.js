@@ -4016,7 +4016,10 @@
                 (r.code && r.code.toLowerCase().includes(searchTerm.toLowerCase())))
             : data;
 
-        const totalAmount = filtered.reduce((s, r) => s + r.totalAmount, 0);
+        const totalQty = filtered.reduce((s, r) => s + (r.qty || 0), 0);
+        const totalAmount = filtered.reduce((s, r) => s + (r.totalAmount || 0), 0);
+        const totalSupply = filtered.reduce((s, r) => s + (r.supplyAmount || 0), 0);
+        const totalTax = filtered.reduce((s, r) => s + (r.taxAmount || 0), 0);
 
         const tbody = document.getElementById('ext-inv-sales-tbody');
         if (tbody) {
@@ -4034,11 +4037,28 @@
             `).join('');
         }
 
+        const tfoot = document.getElementById('ext-inv-sales-tfoot');
+        if (tfoot) {
+            tfoot.innerHTML = filtered.length > 0 ? `
+                <tr class="total-row">
+                    <td colspan="4" class="text-center">합계</td>
+                    <td class="text-center">${totalQty.toLocaleString()}개</td>
+                    <td class="text-right amount" style="color:var(--accent-indigo);">${totalAmount.toLocaleString()}원</td>
+                    <td class="text-right amount">${totalSupply.toLocaleString()}원</td>
+                    <td class="text-right amount">${totalTax.toLocaleString()}원</td>
+                </tr>
+            ` : '';
+        }
+
         const footer = document.getElementById('ext-inv-sales-footer');
         if (footer) {
             footer.innerHTML = `
-                <span>${filtered.length}건 조회됨</span>
-                <span class="table-footer-total">합계: ${formatFullCurrency(totalAmount)}</span>
+                <span>${filtered.length}건 조회됨 (총 수량: ${totalQty.toLocaleString()}개)</span>
+                <span class="table-footer-total" style="display:flex; gap:18px; flex-wrap:wrap; align-items:center;">
+                    <span>합계금액: <strong style="color:var(--accent-indigo);">${formatFullCurrency(totalAmount)}</strong></span>
+                    <span>공급가액: <strong>${formatFullCurrency(totalSupply)}</strong></span>
+                    <span>부가세: <strong>${formatFullCurrency(totalTax)}</strong></span>
+                </span>
             `;
         }
     }
