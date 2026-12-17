@@ -455,6 +455,24 @@
         return items;
     }
 
+    // ===== NGS 재고관리 - 최신일자 내림차순 정렬 =====
+    function getNgsSortKey(item) {
+        const raw = String((item && (item.dateNo || item.date)) || '').trim();
+        const m = raw.match(/(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?:\s*[-#]\s*(\d+))?/);
+        if (!m) return { dateNum: 0, seq: 0, raw };
+        const dateNum = parseInt(m[1], 10) * 10000 + parseInt(m[2], 10) * 100 + parseInt(m[3], 10);
+        const seq = m[4] ? parseInt(m[4], 10) : 0;
+        return { dateNum, seq, raw };
+    }
+
+    function compareNgsDateDesc(a, b) {
+        const ka = getNgsSortKey(a);
+        const kb = getNgsSortKey(b);
+        if (kb.dateNum !== ka.dateNum) return kb.dateNum - ka.dateNum;
+        if (kb.seq !== ka.seq) return kb.seq - ka.seq;
+        return kb.raw.localeCompare(ka.raw);
+    }
+
     // ===== NGS 재고관리 - 매입 CSV 파싱 =====
     function parseNgsInvPurchaseCSV(text) {
         if (!text) return [];
@@ -1061,7 +1079,7 @@
             } else {
                 state.ngsInvPurchaseData = ngsInvPurchaseText ? parseNgsInvPurchaseCSV(ngsInvPurchaseText) : [];
             }
-            state.ngsInvPurchaseData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
+            state.ngsInvPurchaseData.sort(compareNgsDateDesc);
 
             if (savedNgsInvSales) {
                 try {
@@ -1072,7 +1090,7 @@
             } else {
                 state.ngsInvSalesData = ngsInvSalesText ? parseNgsInvSalesCSV(ngsInvSalesText) : [];
             }
-            state.ngsInvSalesData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
+            state.ngsInvSalesData.sort(compareNgsDateDesc);
 
             // 부가세 카드 데이터 로드
             const savedVatData = localStorage.getItem('vat_card_data');
@@ -4965,18 +4983,22 @@
     function renderNgsSalesList(searchTerm = '') {
         const data = getNgsFilteredRecords(state.ngsInvSalesData, true);
         const q = (searchTerm || '').trim().toLowerCase();
-        const filtered = q
+        const filtered = (q
             ? data.filter(r =>
                 (r.buyer && r.buyer.toLowerCase().includes(q)) ||
                 (r.code && r.code.toLowerCase().includes(q)) ||
                 (r.name && r.name.toLowerCase().includes(q)) ||
                 (r.dateNo && r.dateNo.toLowerCase().includes(q)))
-            : data;
+            : [...data]
+        ).sort(compareNgsDateDesc);
 
         const tbody = document.getElementById('ngs-inv-sales-tbody');
         const tfoot = document.getElementById('ngs-inv-sales-tfoot');
         const footer = document.getElementById('ngs-inv-sales-footer');
         if (!tbody) return;
+
+        const salesWrapper = tbody.closest('.table-wrapper');
+        if (salesWrapper) salesWrapper.scrollTop = 0;
 
         if (filtered.length === 0) {
             tbody.innerHTML = '<tr><td colspan="9" class="text-center" style="padding:24px; color:var(--text-tertiary);">조회된 판매 내역이 없습니다.</td></tr>';
@@ -5035,7 +5057,7 @@
     function renderNgsPurchaseList(searchTerm = '') {
         const data = getNgsFilteredRecords(state.ngsInvPurchaseData, true);
         const q = (searchTerm || '').trim().toLowerCase();
-        const filtered = q
+        const filtered = (q
             ? data.filter(r =>
                 (r.supplier && r.supplier.toLowerCase().includes(q)) ||
                 (r.client && r.client.toLowerCase().includes(q)) ||
@@ -5043,12 +5065,16 @@
                 (r.code && r.code.toLowerCase().includes(q)) ||
                 (r.name && r.name.toLowerCase().includes(q)) ||
                 (r.dateNo && r.dateNo.toLowerCase().includes(q)))
-            : data;
+            : [...data]
+        ).sort(compareNgsDateDesc);
 
         const tbody = document.getElementById('ngs-inv-purchase-tbody');
         const tfoot = document.getElementById('ngs-inv-purchase-tfoot');
         const footer = document.getElementById('ngs-inv-purchase-footer');
         if (!tbody) return;
+
+        const purchaseWrapper = tbody.closest('.table-wrapper');
+        if (purchaseWrapper) purchaseWrapper.scrollTop = 0;
 
         if (filtered.length === 0) {
             tbody.innerHTML = '<tr><td colspan="11" class="text-center" style="padding:24px; color:var(--text-tertiary);">조회된 매입 내역이 없습니다.</td></tr>';
@@ -6708,7 +6734,7 @@
                 state.ngsInvPurchaseData = state.ngsInvPurchaseData.filter(item => !(item.dateNo === newItem.dateNo && item.code === newItem.code && item.qty === newItem.qty && item.supplyAmount === newItem.supplyAmount));
             });
             state.ngsInvPurchaseData = state.ngsInvPurchaseData.concat(newItems);
-            state.ngsInvPurchaseData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
+            state.ngsInvPurchaseData.sort(compareNgsDateDesc);
             localStorage.setItem('custom_ngs_inv_purchase_data', JSON.stringify(state.ngsInvPurchaseData));
         } else if (type === 'ngs-inv-sales') {
             const newItems = parseNgsInvSalesCSV(csvText);
@@ -6719,7 +6745,7 @@
                 state.ngsInvSalesData = state.ngsInvSalesData.filter(item => !(item.dateNo === newItem.dateNo && item.code === newItem.code && item.qty === newItem.qty && item.supplyAmount === newItem.supplyAmount));
             });
             state.ngsInvSalesData = state.ngsInvSalesData.concat(newItems);
-            state.ngsInvSalesData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
+            state.ngsInvSalesData.sort(compareNgsDateDesc);
             localStorage.setItem('custom_ngs_inv_sales_data', JSON.stringify(state.ngsInvSalesData));
         }
     }
@@ -6821,12 +6847,12 @@
             modified = true;
         }
         if (Array.isArray(shared.ngsPurchase) && shared.ngsPurchase.length > 0) {
-            state.ngsInvPurchaseData = shared.ngsPurchase;
+            state.ngsInvPurchaseData = [...shared.ngsPurchase].sort(compareNgsDateDesc);
             localStorage.setItem('custom_ngs_inv_purchase_data', JSON.stringify(state.ngsInvPurchaseData));
             modified = true;
         }
         if (Array.isArray(shared.ngsSales) && shared.ngsSales.length > 0) {
-            state.ngsInvSalesData = shared.ngsSales;
+            state.ngsInvSalesData = [...shared.ngsSales].sort(compareNgsDateDesc);
             localStorage.setItem('custom_ngs_inv_sales_data', JSON.stringify(state.ngsInvSalesData));
             modified = true;
         }
