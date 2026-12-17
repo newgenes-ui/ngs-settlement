@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Noto+Sans+KR:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="index.css?v=20261208_1142">
+    <link rel="stylesheet" href="index.css?v=20261217_1446">
 </head>
 <body>
     <div class="app-container">
@@ -84,6 +84,10 @@
                     <a href="#" class="nav-item" data-view="ext-inventory" id="nav-ext-inventory">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
                         <span>EXT 재고관리</span>
+                    </a>
+                    <a href="#" class="nav-item" data-view="ngs-inventory" id="nav-ngs-inventory">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                        <span>NGS 재고관리</span>
                     </a>
                 </div>
             </nav>
@@ -579,6 +583,180 @@
                         <div class="table-footer" id="ext-inv-sales-footer"></div>
                     </div>
                 </div>
+
+                <!-- NGS Inventory View (NGS 재고관리 및 결산 보고서) -->
+                <div class="view" id="view-ngs-inventory">
+                    <!-- 상단 KPI 요약 카드 -->
+                    <div class="summary-cards" id="ngs-inv-summary-cards"></div>
+
+                    <!-- 년 / 분기 / 월 결산 보고서 -->
+                    <div class="table-card" style="margin-bottom: 24px;">
+                        <div class="table-header ngs-report-header">
+                            <div style="display:flex; flex-direction:column; gap:4px;">
+                                <h3 style="margin:0; font-size:1.15rem; font-weight:800; color:var(--text-primary);">📊 NGS 년·분기·월 결산 보고서</h3>
+                                <span style="font-size:0.78rem; color:var(--text-secondary);" id="ngs-inv-report-subtitle">매입.csv 및 판매_12.17.csv 기준 기간별 매입·판매·매출총이익 결산 집계</span>
+                            </div>
+                            <div class="ngs-report-controls">
+                                <div class="filter-group" id="ngs-report-period-tabs">
+                                    <button class="filter-btn active" data-ngs-granularity="yearly">연도별</button>
+                                    <button class="filter-btn" data-ngs-granularity="quarterly">분기별</button>
+                                    <button class="filter-btn" data-ngs-granularity="monthly">월별</button>
+                                </div>
+                                <select id="ngs-report-year-filter" class="sub-period-select" style="min-width:108px;">
+                                    <option value="all">전체 연도</option>
+                                </select>
+                                <div class="filter-group" id="ngs-report-basis-tabs">
+                                    <button class="filter-btn active" data-ngs-basis="supply">공급가액</button>
+                                    <button class="filter-btn" data-ngs-basis="total">합계(VAT)</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 결산 추이 그래프 -->
+                        <div class="chart-container" style="padding: 20px 24px 12px; background: var(--bg-card); border-bottom: 1px solid var(--border-subtle);">
+                            <div style="width: 100%; height: 320px;">
+                                <canvas id="ngs-inv-report-chart"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- 결산 보고서 테이블 -->
+                        <div class="table-wrapper" style="max-height: none;">
+                            <table class="data-table" id="ngs-inv-report-table">
+                                <thead>
+                                    <tr>
+                                        <th>기간</th>
+                                        <th class="text-center">매입 건수/수량</th>
+                                        <th class="text-right">매입액 (A)</th>
+                                        <th class="text-center">판매 건수/수량</th>
+                                        <th class="text-right">판매 매출액 (B)</th>
+                                        <th class="text-right">추정 판매원가 (C)</th>
+                                        <th class="text-right">매출총이익 (B-C)</th>
+                                        <th class="text-right">마진율</th>
+                                        <th class="text-right">기간 수지 (B-A)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ngs-inv-report-tbody"></tbody>
+                                <tfoot id="ngs-inv-report-tfoot" style="font-weight:bold; background:var(--bg-secondary);"></tfoot>
+                            </table>
+                        </div>
+                        <div class="table-footer" id="ngs-inv-report-footer"></div>
+                    </div>
+
+                    <!-- 품목별 재고 현황 -->
+                    <div class="table-card" style="margin-bottom: 24px;">
+                        <div class="table-header ngs-report-header">
+                            <div style="display:flex; flex-direction:column; gap:4px;">
+                                <h3 style="margin:0;">📦 NGS 품목별 재고 현황</h3>
+                                <span style="font-size:0.78rem; color:var(--text-secondary);">품목코드별 누적 매입·판매 수량, 평균단가 및 현재 잔여 재고 평가액</span>
+                            </div>
+                            <div class="table-actions" style="flex-wrap:wrap; gap:8px;">
+                                <div class="filter-group" id="ngs-stock-status-filter">
+                                    <button class="filter-btn active" data-stock-status="all">전체</button>
+                                    <button class="filter-btn" data-stock-status="in-stock">보유중</button>
+                                    <button class="filter-btn" data-stock-status="low">부족(≤5)</button>
+                                    <button class="filter-btn" data-stock-status="out">품절/확인</button>
+                                </div>
+                                <div class="search-box">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                                    <input type="text" id="ngs-inv-stock-search" placeholder="품목코드, 품목명 검색...">
+                                </div>
+                            </div>
+                        </div>
+                        <div id="ngs-inv-stock-alert" class="ngs-stock-alert" style="display:none;"></div>
+                        <div class="table-wrapper" style="max-height: 520px;">
+                            <table class="data-table" id="ngs-inv-stock-table">
+                                <thead>
+                                    <tr>
+                                        <th>품목코드</th>
+                                        <th>품목명(규격)</th>
+                                        <th class="text-center">매입수량</th>
+                                        <th class="text-right">평균매입단가</th>
+                                        <th class="text-right">매입금액</th>
+                                        <th class="text-center">판매수량</th>
+                                        <th class="text-right">평균판매단가</th>
+                                        <th class="text-right">판매금액</th>
+                                        <th class="text-center">잔여수량</th>
+                                        <th class="text-right">재고평가액</th>
+                                        <th class="text-center">상태</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ngs-inv-stock-tbody"></tbody>
+                                <tfoot id="ngs-inv-stock-tfoot" style="font-weight:bold; background:var(--bg-secondary);"></tfoot>
+                            </table>
+                        </div>
+                        <div class="table-footer" id="ngs-inv-stock-footer"></div>
+                    </div>
+
+                    <!-- 판매 내역 리스트 -->
+                    <div class="table-card" style="margin-bottom: 24px;">
+                        <div class="table-header">
+                            <h3>📋 NGS 판매 내역</h3>
+                            <div class="table-actions">
+                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('ngs-inv-sales')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm); margin-right:10px;">판매 CSV 등록하기</button>
+                                <div class="search-box">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                                    <input type="text" id="ngs-inv-sales-search" placeholder="거래처명, 품목코드, 품목명 검색...">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="table-wrapper">
+                            <table class="data-table" id="ngs-inv-sales-table">
+                                <thead>
+                                    <tr>
+                                        <th>일자-No.</th>
+                                        <th>거래처명</th>
+                                        <th>품목코드</th>
+                                        <th>품목명(규격)</th>
+                                        <th class="text-center">수량</th>
+                                        <th class="text-right">단가</th>
+                                        <th class="text-right">공급가액</th>
+                                        <th class="text-right">부가세</th>
+                                        <th class="text-right">합계</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ngs-inv-sales-tbody"></tbody>
+                                <tfoot id="ngs-inv-sales-tfoot" style="font-weight:bold; background:var(--bg-secondary);"></tfoot>
+                            </table>
+                        </div>
+                        <div class="table-footer" id="ngs-inv-sales-footer"></div>
+                    </div>
+
+                    <!-- 매입 내역 리스트 -->
+                    <div class="table-card">
+                        <div class="table-header">
+                            <h3>🛒 NGS 매입 내역</h3>
+                            <div class="table-actions">
+                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('ngs-inv-purchase')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm); margin-right:10px;">매입 CSV 등록하기</button>
+                                <div class="search-box">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                                    <input type="text" id="ngs-inv-purchase-search" placeholder="구매처, 납품처, 품목 검색...">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="table-wrapper">
+                            <table class="data-table" id="ngs-inv-purchase-table">
+                                <thead>
+                                    <tr>
+                                        <th>일자-No.</th>
+                                        <th>구매처명</th>
+                                        <th>납품처</th>
+                                        <th>사양</th>
+                                        <th>품목코드</th>
+                                        <th>품목명(규격)</th>
+                                        <th class="text-center">수량</th>
+                                        <th class="text-right">단가</th>
+                                        <th class="text-right">공급가액</th>
+                                        <th class="text-right">부가세</th>
+                                        <th class="text-right">합계</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ngs-inv-purchase-tbody"></tbody>
+                                <tfoot id="ngs-inv-purchase-tfoot" style="font-weight:bold; background:var(--bg-secondary);"></tfoot>
+                            </table>
+                        </div>
+                        <div class="table-footer" id="ngs-inv-purchase-footer"></div>
+                    </div>
+                </div>
             </div>
         </main>
     </div>
@@ -628,7 +806,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261214_1258"></script>
+    <script src="app.js?v=20261217_1430"></script>
     <script>
         function toggleDashboardChart(type) {
             const title = document.getElementById('dashboard-chart-title');
@@ -858,6 +1036,8 @@
                         <option value="purchases">매입 내역 CSV/엑셀</option>
                         <option value="ext-inv-add-purchase">EXT 추가매입 CSV/엑셀</option>
                         <option value="ext-inv-sales">EXT 판매현황 CSV/엑셀</option>
+                        <option value="ngs-inv-purchase">NGS 매입 내역 CSV/엑셀</option>
+                        <option value="ngs-inv-sales">NGS 판매 내역 CSV/엑셀</option>
                     </select>
                 </div>
 

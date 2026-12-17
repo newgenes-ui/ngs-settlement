@@ -19,6 +19,12 @@
         extInvPurchaseData: [],
         extInvSalesData: [],
         extInvAddPurchaseData: [],
+        ngsInvPurchaseData: [],
+        ngsInvSalesData: [],
+        ngsReportGranularity: 'yearly',  // 'yearly' | 'quarterly' | 'monthly'
+        ngsReportYear: 'all',            // 'all' | '2026' | '2025' ...
+        ngsReportBasis: 'supply',        // 'supply' | 'total'
+        ngsStockStatusFilter: 'all',     // 'all' | 'in-stock' | 'low' | 'out'
         vatCardData: [],
         fixedLaborData: [],
         fixedOfficeData: [],
@@ -449,6 +455,181 @@
         return items;
     }
 
+    // ===== NGS 재고관리 - 매입 CSV 파싱 =====
+    function parseNgsInvPurchaseCSV(text) {
+        if (!text) return [];
+        const lines = parseCSVTextIntoLines(text);
+        let headerRowIdx = -1;
+        for (let r = 0; r < Math.min(lines.length, 6); r++) {
+            const cols = parseCSVLine(lines[r]);
+            const joined = cols.join(',');
+            if (joined.includes('일자') && (joined.includes('품목코드') || joined.includes('공급가'))) {
+                headerRowIdx = r;
+                break;
+            }
+        }
+
+        let dateIdx = 0, supplierIdx = 1, clientIdx = 2, specIdx = 3, codeIdx = 4, nameIdx = 5;
+        let qtyIdx = 6, priceIdx = 7, supplyIdx = 8, taxIdx = 9, totalIdx = 10;
+
+        if (headerRowIdx !== -1) {
+            const headers = parseCSVLine(lines[headerRowIdx]).map(h => h.trim().replace(/^\ufeff/, ''));
+            dateIdx = -1; supplierIdx = -1; clientIdx = -1; specIdx = -1; codeIdx = -1; nameIdx = -1;
+            qtyIdx = -1; priceIdx = -1; supplyIdx = -1; taxIdx = -1; totalIdx = -1;
+            headers.forEach((h, idx) => {
+                if (h.includes('일자')) dateIdx = idx;
+                else if (h.includes('구매처') || h.includes('공급처')) supplierIdx = idx;
+                else if (h.includes('납품처')) clientIdx = idx;
+                else if (h === '사양' || h.includes('구분')) specIdx = idx;
+                else if (h.includes('품목코드') || h.includes('코드')) codeIdx = idx;
+                else if (h.includes('품목명') || h.includes('규격')) nameIdx = idx;
+                else if (h.includes('수량')) qtyIdx = idx;
+                else if (h.includes('단가')) priceIdx = idx;
+                else if (h.includes('공급가')) supplyIdx = idx;
+                else if (h.includes('부가세') || h.includes('세액')) taxIdx = idx;
+                else if (h.includes('합계') || h.includes('총액')) totalIdx = idx;
+            });
+            if (dateIdx === -1) dateIdx = 0;
+            if (supplierIdx === -1) supplierIdx = 1;
+            if (clientIdx === -1) clientIdx = 2;
+            if (specIdx === -1) specIdx = 3;
+            if (codeIdx === -1) codeIdx = 4;
+            if (nameIdx === -1) nameIdx = 5;
+            if (qtyIdx === -1) qtyIdx = 6;
+            if (priceIdx === -1) priceIdx = 7;
+            if (supplyIdx === -1) supplyIdx = 8;
+            if (taxIdx === -1) taxIdx = 9;
+            if (totalIdx === -1) totalIdx = 10;
+        }
+
+        const startRow = headerRowIdx !== -1 ? headerRowIdx + 1 : 2;
+        const items = [];
+        for (let i = startRow; i < lines.length; i++) {
+            const v = parseCSVLine(lines[i]);
+            if (!v || v.length < 6) continue;
+            const rawDate = (v[dateIdx] || '').trim().replace(/^\ufeff/, '');
+            if (!rawDate || rawDate.startsWith('합계') || rawDate.startsWith('총계') || rawDate.startsWith('총합계')) continue;
+            const dateMatch = rawDate.match(/^(\d{4})[/-](\d{2})[/-](\d{2})/);
+            if (!dateMatch) continue;
+
+            const normDate = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}`;
+            const code = (v[codeIdx] || '').trim();
+            const name = (v[nameIdx] || '').trim();
+            const qty = parseInt(String(v[qtyIdx] || '0').replace(/,/g, ''), 10) || 0;
+            const unitPrice = parseAmount(v[priceIdx]);
+            let supplyAmount = parseAmount(v[supplyIdx]);
+            let taxAmount = parseAmount(v[taxIdx]);
+            let totalAmount = parseAmount(v[totalIdx]);
+            if (!totalAmount && (supplyAmount || taxAmount)) totalAmount = supplyAmount + taxAmount;
+            if (!supplyAmount && totalAmount) {
+                supplyAmount = Math.round(totalAmount / 1.1);
+                taxAmount = totalAmount - supplyAmount;
+            }
+
+            items.push({
+                dateNo: rawDate,
+                date: normDate,
+                year: dateMatch[1],
+                month: `${dateMatch[1]}-${dateMatch[2]}`,
+                quarter: `${dateMatch[1]}-Q${Math.ceil(parseInt(dateMatch[2], 10) / 3)}`,
+                supplier: (v[supplierIdx] || '').trim(),
+                client: (v[clientIdx] || '').trim(),
+                spec: (v[specIdx] || '').trim(),
+                code,
+                name,
+                qty,
+                unitPrice: unitPrice || (qty > 0 ? Math.round(supplyAmount / qty) : 0),
+                supplyAmount,
+                taxAmount,
+                totalAmount
+            });
+        }
+        return items;
+    }
+
+    // ===== NGS 재고관리 - 판매 CSV 파싱 =====
+    function parseNgsInvSalesCSV(text) {
+        if (!text) return [];
+        const lines = parseCSVTextIntoLines(text);
+        let headerRowIdx = -1;
+        for (let r = 0; r < Math.min(lines.length, 6); r++) {
+            const cols = parseCSVLine(lines[r]);
+            const joined = cols.join(',');
+            if (joined.includes('일자') && (joined.includes('거래처') || joined.includes('품목코드'))) {
+                headerRowIdx = r;
+                break;
+            }
+        }
+
+        let dateIdx = 0, buyerIdx = 1, qtyIdx = 2, priceIdx = 3, supplyIdx = 4, taxIdx = 5, totalIdx = 6, codeIdx = 7, nameIdx = 8;
+        if (headerRowIdx !== -1) {
+            const headers = parseCSVLine(lines[headerRowIdx]).map(h => h.trim().replace(/^\ufeff/, ''));
+            dateIdx = -1; buyerIdx = -1; qtyIdx = -1; priceIdx = -1; supplyIdx = -1; taxIdx = -1; totalIdx = -1; codeIdx = -1; nameIdx = -1;
+            headers.forEach((h, idx) => {
+                if (h.includes('일자')) dateIdx = idx;
+                else if (h.includes('거래처')) buyerIdx = idx;
+                else if (h.includes('수량')) qtyIdx = idx;
+                else if (h.includes('단가')) priceIdx = idx;
+                else if (h.includes('공급가')) supplyIdx = idx;
+                else if (h.includes('부가세') || h.includes('세액')) taxIdx = idx;
+                else if (h.includes('합계') || h.includes('총액')) totalIdx = idx;
+                else if (h.includes('품목코드') || h.includes('코드')) codeIdx = idx;
+                else if (h.includes('품목명') || h.includes('규격')) nameIdx = idx;
+            });
+            if (dateIdx === -1) dateIdx = 0;
+            if (buyerIdx === -1) buyerIdx = 1;
+            if (qtyIdx === -1) qtyIdx = 2;
+            if (priceIdx === -1) priceIdx = 3;
+            if (supplyIdx === -1) supplyIdx = 4;
+            if (taxIdx === -1) taxIdx = 5;
+            if (totalIdx === -1) totalIdx = 6;
+            if (codeIdx === -1) codeIdx = 7;
+            if (nameIdx === -1) nameIdx = 8;
+        }
+
+        const startRow = headerRowIdx !== -1 ? headerRowIdx + 1 : 2;
+        const items = [];
+        for (let i = startRow; i < lines.length; i++) {
+            const v = parseCSVLine(lines[i]);
+            if (!v || v.length < 6) continue;
+            const rawDate = (v[dateIdx] || '').trim().replace(/^\ufeff/, '');
+            if (!rawDate || rawDate.startsWith('합계') || rawDate.startsWith('총계') || rawDate.startsWith('총합계')) continue;
+            const dateMatch = rawDate.match(/^(\d{4})[/-](\d{2})[/-](\d{2})/);
+            if (!dateMatch) continue;
+
+            const normDate = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}`;
+            const code = (v[codeIdx] || '').trim();
+            const name = (v[nameIdx] || '').trim();
+            const qty = parseInt(String(v[qtyIdx] || '0').replace(/,/g, ''), 10) || 0;
+            const unitPrice = parseAmount(v[priceIdx]);
+            let supplyAmount = parseAmount(v[supplyIdx]);
+            let taxAmount = parseAmount(v[taxIdx]);
+            let totalAmount = parseAmount(v[totalIdx]);
+            if (!totalAmount && (supplyAmount || taxAmount)) totalAmount = supplyAmount + taxAmount;
+            if (!supplyAmount && totalAmount) {
+                supplyAmount = Math.round(totalAmount / 1.1);
+                taxAmount = totalAmount - supplyAmount;
+            }
+
+            items.push({
+                dateNo: rawDate,
+                date: normDate,
+                year: dateMatch[1],
+                month: `${dateMatch[1]}-${dateMatch[2]}`,
+                quarter: `${dateMatch[1]}-Q${Math.ceil(parseInt(dateMatch[2], 10) / 3)}`,
+                buyer: (v[buyerIdx] || '').trim(),
+                code,
+                name,
+                qty,
+                unitPrice: unitPrice || (qty > 0 ? Math.round(supplyAmount / qty) : 0),
+                supplyAmount,
+                taxAmount,
+                totalAmount
+            });
+        }
+        return items;
+    }
+
     // ===== 데이터 로드 =====
     async function loadData() {
         try {
@@ -462,6 +643,8 @@
             const savedNujenSales = localStorage.getItem('custom_nujen_sales_data');
             const savedExtInvSales = localStorage.getItem('custom_ext_inv_sales_data');
             const savedExtInvAddPurchase = localStorage.getItem('custom_ext_inv_add_purchase_data');
+            const savedNgsInvPurchase = localStorage.getItem('custom_ngs_inv_purchase_data');
+            const savedNgsInvSales = localStorage.getItem('custom_ngs_inv_sales_data');
 
             const fetches = [
                 !savedSales ? fetch(`매출.csv?v=${t}`).then(r => r.text()) : Promise.resolve(null),
@@ -512,10 +695,41 @@
                         } catch(e) {}
                     }
                     return combinedItems;
+                })(),
+                (async () => {
+                    const candidateFiles = [
+                        `뉴진스 재고관리/매입.csv?v=${t}`
+                    ];
+                    for (const f of candidateFiles) {
+                        try {
+                            const r = await fetch(encodeURI(f));
+                            if (r.ok) {
+                                const txt = await r.text();
+                                if (txt && txt.trim().length > 0) return txt;
+                            }
+                        } catch(e) {}
+                    }
+                    return null;
+                })(),
+                (async () => {
+                    const candidateFiles = [
+                        `뉴진스 재고관리/판매_12.17.csv?v=${t}`,
+                        `뉴진스 재고관리/판매.csv?v=${t}`
+                    ];
+                    for (const f of candidateFiles) {
+                        try {
+                            const r = await fetch(encodeURI(f));
+                            if (r.ok) {
+                                const txt = await r.text();
+                                if (txt && txt.trim().length > 0) return txt;
+                            }
+                        } catch(e) {}
+                    }
+                    return null;
                 })()
             ];
 
-            const [salesText, cardText, purchaseText, extPurchaseText, extSalesText, nujenPurchaseText, nujenSalesText, extInvPurchaseText, extInvSalesText, extInvAddPurchaseItems] = await Promise.all(fetches);
+            const [salesText, cardText, purchaseText, extPurchaseText, extSalesText, nujenPurchaseText, nujenSalesText, extInvPurchaseText, extInvSalesText, extInvAddPurchaseItems, ngsInvPurchaseText, ngsInvSalesText] = await Promise.all(fetches);
 
             const cutoffDate = "2026/12/31";
             function filterCutoff(d, dateField) {
@@ -836,6 +1050,29 @@
                 state.extInvAddPurchaseData = localAddPurchase;
             }
             state.extInvAddPurchaseData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
+
+            // 11. NGS 재고관리 - 매입/판매 데이터 로드
+            if (savedNgsInvPurchase) {
+                try {
+                    state.ngsInvPurchaseData = JSON.parse(savedNgsInvPurchase);
+                } catch(e) {
+                    state.ngsInvPurchaseData = ngsInvPurchaseText ? parseNgsInvPurchaseCSV(ngsInvPurchaseText) : [];
+                }
+            } else {
+                state.ngsInvPurchaseData = ngsInvPurchaseText ? parseNgsInvPurchaseCSV(ngsInvPurchaseText) : [];
+            }
+            state.ngsInvPurchaseData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
+
+            if (savedNgsInvSales) {
+                try {
+                    state.ngsInvSalesData = JSON.parse(savedNgsInvSales);
+                } catch(e) {
+                    state.ngsInvSalesData = ngsInvSalesText ? parseNgsInvSalesCSV(ngsInvSalesText) : [];
+                }
+            } else {
+                state.ngsInvSalesData = ngsInvSalesText ? parseNgsInvSalesCSV(ngsInvSalesText) : [];
+            }
+            state.ngsInvSalesData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
 
             // 부가세 카드 데이터 로드
             const savedVatData = localStorage.getItem('vat_card_data');
@@ -1394,6 +1631,14 @@
                 }
             }
         });
+
+        // NGS 재고관리 뷰에서는 2025/2026 매입·판매 날짜도 포함
+        if (state.currentView === 'ngs-inventory') {
+            [...(state.ngsInvPurchaseData || []), ...(state.ngsInvSalesData || [])].forEach(d => {
+                if (periodType === 'monthly' && d.month) periods.add(d.month);
+                else if (periodType === 'quarterly' && d.quarter) periods.add(d.quarter);
+            });
+        }
 
         return [...periods].sort().reverse();
     }
@@ -4066,6 +4311,801 @@
         }
     }
 
+    // ===== NGS 재고관리 및 년·분기·월 결산 보고서 =====
+    function escapeHtmlNgs(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function getNgsInventorySummaryByCode() {
+        const map = new Map();
+
+        (state.ngsInvPurchaseData || []).forEach(p => {
+            const code = (p.code || '미지정').trim();
+            if (!map.has(code)) {
+                map.set(code, {
+                    code,
+                    name: p.name || code,
+                    buyQty: 0,
+                    buySupply: 0,
+                    buyTax: 0,
+                    buyTotal: 0,
+                    buyCount: 0,
+                    soldQty: 0,
+                    soldSupply: 0,
+                    soldTax: 0,
+                    soldTotal: 0,
+                    soldCount: 0
+                });
+            }
+            const entry = map.get(code);
+            if ((!entry.name || entry.name === code) && p.name) entry.name = p.name;
+            entry.buyQty += p.qty || 0;
+            entry.buySupply += p.supplyAmount || 0;
+            entry.buyTax += p.taxAmount || 0;
+            entry.buyTotal += p.totalAmount || 0;
+            entry.buyCount += 1;
+        });
+
+        (state.ngsInvSalesData || []).forEach(s => {
+            const code = (s.code || '미지정').trim();
+            if (!map.has(code)) {
+                map.set(code, {
+                    code,
+                    name: s.name || code,
+                    buyQty: 0,
+                    buySupply: 0,
+                    buyTax: 0,
+                    buyTotal: 0,
+                    buyCount: 0,
+                    soldQty: 0,
+                    soldSupply: 0,
+                    soldTax: 0,
+                    soldTotal: 0,
+                    soldCount: 0
+                });
+            }
+            const entry = map.get(code);
+            if ((!entry.name || entry.name === code) && s.name) entry.name = s.name;
+            entry.soldQty += s.qty || 0;
+            entry.soldSupply += s.supplyAmount || 0;
+            entry.soldTax += s.taxAmount || 0;
+            entry.soldTotal += s.totalAmount || 0;
+            entry.soldCount += 1;
+        });
+
+        const list = [];
+        map.forEach(entry => {
+            const avgBuySupply = entry.buyQty > 0 ? entry.buySupply / entry.buyQty : 0;
+            const avgBuyTotal = entry.buyQty > 0 ? entry.buyTotal / entry.buyQty : 0;
+            const avgSoldSupply = entry.soldQty > 0 ? entry.soldSupply / entry.soldQty : 0;
+            const avgSoldTotal = entry.soldQty > 0 ? entry.soldTotal / entry.soldQty : 0;
+            const stockQty = entry.buyQty - entry.soldQty;
+            const stockValueSupply = stockQty > 0 ? Math.round(stockQty * avgBuySupply) : 0;
+            const stockValueTotal = stockQty > 0 ? Math.round(stockQty * avgBuyTotal) : 0;
+            const soldRate = entry.buyQty > 0 ? (entry.soldQty / entry.buyQty) * 100 : (entry.soldQty > 0 ? 100 : 0);
+
+            list.push({
+                ...entry,
+                avgBuySupply,
+                avgBuyTotal,
+                avgSoldSupply,
+                avgSoldTotal,
+                stockQty,
+                stockValueSupply,
+                stockValueTotal,
+                soldRate
+            });
+        });
+
+        list.sort((a, b) => (b.soldSupply + b.buySupply) - (a.soldSupply + a.buySupply));
+        return list;
+    }
+
+    function getNgsFilteredRecords(records, applyYearFilter = true) {
+        let list = records || [];
+        if (applyYearFilter && state.ngsReportYear && state.ngsReportYear !== 'all') {
+            list = list.filter(r => r.year === state.ngsReportYear);
+        }
+        if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
+            list = list.filter(r => r.month === state.selectedSubPeriod);
+        } else if (state.currentPeriod === 'quarterly' && state.selectedSubPeriod) {
+            list = list.filter(r => r.quarter === state.selectedSubPeriod);
+        }
+        return list;
+    }
+
+    function populateNgsYearFilter() {
+        const select = document.getElementById('ngs-report-year-filter');
+        if (!select) return;
+
+        const years = new Set();
+        (state.ngsInvPurchaseData || []).forEach(r => { if (r.year) years.add(r.year); });
+        (state.ngsInvSalesData || []).forEach(r => { if (r.year) years.add(r.year); });
+        const sortedYears = [...years].sort().reverse();
+
+        const currentVal = state.ngsReportYear || 'all';
+        let optionsHtml = '<option value="all">전체 연도</option>';
+        sortedYears.forEach(y => {
+            optionsHtml += `<option value="${y}" ${currentVal === y ? 'selected' : ''}>${y}년</option>`;
+        });
+        select.innerHTML = optionsHtml;
+    }
+
+    function renderNgsInventoryView() {
+        populateNgsYearFilter();
+
+        // Sync active tab classes
+        document.querySelectorAll('#ngs-report-period-tabs .filter-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.ngsGranularity === state.ngsReportGranularity);
+        });
+        document.querySelectorAll('#ngs-report-basis-tabs .filter-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.ngsBasis === state.ngsReportBasis);
+        });
+        document.querySelectorAll('#ngs-stock-status-filter .filter-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.stockStatus === state.ngsStockStatusFilter);
+        });
+
+        const skuSummary = getNgsInventorySummaryByCode();
+        const avgCostMap = new Map();
+        skuSummary.forEach(item => {
+            avgCostMap.set(item.code, {
+                supply: item.avgBuySupply,
+                total: item.avgBuyTotal
+            });
+        });
+
+        renderNgsSummaryCards(skuSummary, avgCostMap);
+        renderNgsReport(avgCostMap);
+        renderNgsStockTable(skuSummary, (document.getElementById('ngs-inv-stock-search') || {}).value || '');
+        renderNgsSalesList((document.getElementById('ngs-inv-sales-search') || {}).value || '');
+        renderNgsPurchaseList((document.getElementById('ngs-inv-purchase-search') || {}).value || '');
+    }
+
+    function renderNgsSummaryCards(skuSummary, avgCostMap) {
+        const container = document.getElementById('ngs-inv-summary-cards');
+        if (!container) return;
+
+        const isTotal = state.ngsReportBasis === 'total';
+        const basisLabel = isTotal ? '합계(VAT포함)' : '공급가액';
+
+        const purchases = getNgsFilteredRecords(state.ngsInvPurchaseData, true);
+        const sales = getNgsFilteredRecords(state.ngsInvSalesData, true);
+
+        const buySupply = purchases.reduce((s, r) => s + (r.supplyAmount || 0), 0);
+        const buyTax = purchases.reduce((s, r) => s + (r.taxAmount || 0), 0);
+        const buyTotal = purchases.reduce((s, r) => s + (r.totalAmount || 0), 0);
+        const buyQty = purchases.reduce((s, r) => s + (r.qty || 0), 0);
+
+        const soldSupply = sales.reduce((s, r) => s + (r.supplyAmount || 0), 0);
+        const soldTax = sales.reduce((s, r) => s + (r.taxAmount || 0), 0);
+        const soldTotal = sales.reduce((s, r) => s + (r.totalAmount || 0), 0);
+        const soldQty = sales.reduce((s, r) => s + (r.qty || 0), 0);
+
+        const estCogs = sales.reduce((s, r) => {
+            const c = avgCostMap.get((r.code || '미지정').trim());
+            const unitCost = c ? (isTotal ? c.total : c.supply) : 0;
+            return s + Math.round((r.qty || 0) * unitCost);
+        }, 0);
+
+        const buyAmt = isTotal ? buyTotal : buySupply;
+        const soldAmt = isTotal ? soldTotal : soldSupply;
+        const grossProfit = soldAmt - estCogs;
+        const marginRate = soldAmt > 0 ? ((grossProfit / soldAmt) * 100).toFixed(1) : '0.0';
+        const cashDiff = soldAmt - buyAmt;
+
+        // 누적 재고 평가액 (양수 재고 기준)
+        const totalPositiveStockQty = skuSummary.reduce((s, i) => s + (i.stockQty > 0 ? i.stockQty : 0), 0);
+        const totalNetStockQty = skuSummary.reduce((s, i) => s + i.stockQty, 0);
+        const totalStockVal = skuSummary.reduce((s, i) => s + (isTotal ? i.stockValueTotal : i.stockValueSupply), 0);
+        const inStockSkuCount = skuSummary.filter(i => i.stockQty > 0).length;
+        const negSkuCount = skuSummary.filter(i => i.stockQty < 0).length;
+
+        let scopeLabel = '전체 기간';
+        if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
+            scopeLabel = getMonthLabel(state.selectedSubPeriod);
+        } else if (state.currentPeriod === 'quarterly' && state.selectedSubPeriod) {
+            scopeLabel = getQuarterLabel(state.selectedSubPeriod);
+        } else if (state.ngsReportYear && state.ngsReportYear !== 'all') {
+            scopeLabel = `${state.ngsReportYear}년`;
+        }
+
+        container.innerHTML = [
+            createSummaryCard(
+                'indigo',
+                ICONS.purchase,
+                `총 매입액 (${scopeLabel} · ${basisLabel})`,
+                formatCurrency(buyAmt),
+                `공급가 ${formatCurrency(buySupply)} · 세액 ${formatCurrency(buyTax)} · ${buyQty.toLocaleString()}개 (${purchases.length}건)`
+            ),
+            createSummaryCard(
+                'blue',
+                ICONS.sales,
+                `총 판매 매출 (${scopeLabel} · ${basisLabel})`,
+                formatCurrency(soldAmt),
+                `공급가 ${formatCurrency(soldSupply)} · 세액 ${formatCurrency(soldTax)} · ${soldQty.toLocaleString()}개 (${sales.length}건)`
+            ),
+            createSummaryCard(
+                grossProfit >= 0 ? 'emerald' : 'rose',
+                ICONS.profit,
+                `추정 매출총이익 (${scopeLabel})`,
+                formatCurrency(grossProfit),
+                `마진율 ${marginRate}% · 추정원가 ${formatCurrency(estCogs)} · 수지 ${cashDiff >= 0 ? '+' : ''}${formatCurrency(cashDiff)}`
+            ),
+            createSummaryCard(
+                'amber',
+                ICONS.count,
+                `현재 보유 재고 평가액 (누적 · ${basisLabel})`,
+                formatCurrency(totalStockVal),
+                `보유 ${inStockSkuCount}종 · 보유수량 ${totalPositiveStockQty.toLocaleString()}개 (순재고 ${totalNetStockQty.toLocaleString()}개${negSkuCount > 0 ? ` · 확인필요 ${negSkuCount}종` : ''})`
+            )
+        ].join('');
+    }
+
+    function buildNgsPeriodRows(avgCostMap) {
+        const granularity = state.ngsReportGranularity || 'yearly';
+        const yearFilter = state.ngsReportYear || 'all';
+        const isTotal = state.ngsReportBasis === 'total';
+
+        const purchases = (state.ngsInvPurchaseData || []).filter(r => yearFilter === 'all' || r.year === yearFilter);
+        const sales = (state.ngsInvSalesData || []).filter(r => yearFilter === 'all' || r.year === yearFilter);
+
+        const bucketMap = new Map();
+
+        function getKeyAndLabel(r) {
+            if (granularity === 'yearly') {
+                return { key: r.year, label: `${r.year}년`, shortLabel: `${r.year}년` };
+            } else if (granularity === 'quarterly') {
+                const parts = (r.quarter || '').split('-Q');
+                return {
+                    key: r.quarter,
+                    label: `${parts[0]}년 ${parts[1]}분기`,
+                    shortLabel: `${parts[0].slice(2)}.Q${parts[1]}`
+                };
+            } else {
+                const parts = (r.month || '').split('-');
+                return {
+                    key: r.month,
+                    label: `${parts[0]}년 ${parseInt(parts[1], 10)}월`,
+                    shortLabel: `${parts[0].slice(2)}.${parts[1]}`
+                };
+            }
+        }
+
+        function ensureBucket(r) {
+            const { key, label, shortLabel } = getKeyAndLabel(r);
+            if (!key) return null;
+            if (!bucketMap.has(key)) {
+                bucketMap.set(key, {
+                    key,
+                    label,
+                    shortLabel,
+                    buyCount: 0,
+                    buyQty: 0,
+                    buyAmt: 0,
+                    buySupply: 0,
+                    buyTotal: 0,
+                    soldCount: 0,
+                    soldQty: 0,
+                    soldAmt: 0,
+                    soldSupply: 0,
+                    soldTotal: 0,
+                    estCogs: 0
+                });
+            }
+            return bucketMap.get(key);
+        }
+
+        purchases.forEach(p => {
+            const b = ensureBucket(p);
+            if (!b) return;
+            b.buyCount += 1;
+            b.buyQty += p.qty || 0;
+            b.buySupply += p.supplyAmount || 0;
+            b.buyTotal += p.totalAmount || 0;
+            b.buyAmt += isTotal ? (p.totalAmount || 0) : (p.supplyAmount || 0);
+        });
+
+        sales.forEach(s => {
+            const b = ensureBucket(s);
+            if (!b) return;
+            b.soldCount += 1;
+            b.soldQty += s.qty || 0;
+            b.soldSupply += s.supplyAmount || 0;
+            b.soldTotal += s.totalAmount || 0;
+            b.soldAmt += isTotal ? (s.totalAmount || 0) : (s.supplyAmount || 0);
+            const c = avgCostMap.get((s.code || '미지정').trim());
+            const unitCost = c ? (isTotal ? c.total : c.supply) : 0;
+            b.estCogs += Math.round((s.qty || 0) * unitCost);
+        });
+
+        const rows = Array.from(bucketMap.values()).sort((a, b) => a.key.localeCompare(b.key));
+        rows.forEach(r => {
+            r.grossProfit = r.soldAmt - r.estCogs;
+            r.marginRate = r.soldAmt > 0 ? (r.grossProfit / r.soldAmt) * 100 : 0;
+            r.cashDiff = r.soldAmt - r.buyAmt;
+        });
+        return rows;
+    }
+
+    function renderNgsReport(avgCostMap) {
+        const rows = buildNgsPeriodRows(avgCostMap);
+        const granularityLabel = state.ngsReportGranularity === 'yearly' ? '연도별' : (state.ngsReportGranularity === 'quarterly' ? '분기별' : '월별');
+        const yearLabel = state.ngsReportYear === 'all' ? '전체 기간' : `${state.ngsReportYear}년`;
+        const basisLabel = state.ngsReportBasis === 'total' ? '합계(VAT포함)' : '공급가액';
+
+        const subtitleEl = document.getElementById('ngs-inv-report-subtitle');
+        if (subtitleEl) {
+            subtitleEl.textContent = `${yearLabel} ${granularityLabel} 결산 보고서 · 기준: ${basisLabel} (추정 판매원가 = 품목별 평균매입단가 × 판매수량)`;
+        }
+
+        // Chart (chronological ascending)
+        renderNgsReportChart(rows);
+
+        // Table (newest first for easy reading)
+        const tbody = document.getElementById('ngs-inv-report-tbody');
+        const tfoot = document.getElementById('ngs-inv-report-tfoot');
+        const footer = document.getElementById('ngs-inv-report-footer');
+        if (!tbody) return;
+
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center" style="padding:28px; color:var(--text-tertiary);">해당 기간의 매입/판매 결산 데이터가 없습니다.</td></tr>';
+            if (tfoot) tfoot.innerHTML = '';
+            if (footer) footer.innerHTML = '';
+            return;
+        }
+
+        const displayRows = [...rows].reverse();
+        tbody.innerHTML = displayRows.map(r => {
+            const gpCls = r.grossProfit >= 0 ? 'profit-positive' : 'profit-negative';
+            const cashCls = r.cashDiff >= 0 ? 'profit-positive' : 'profit-negative';
+            const marginText = r.soldAmt > 0 ? `${r.marginRate.toFixed(1)}%` : '-';
+            return `
+                <tr>
+                    <td style="font-weight:700; color:var(--text-primary);">${r.label}</td>
+                    <td class="text-center">${r.buyCount}건 / ${r.buyQty.toLocaleString()}개</td>
+                    <td class="text-right amount">${r.buyAmt.toLocaleString()}원</td>
+                    <td class="text-center">${r.soldCount}건 / ${r.soldQty.toLocaleString()}개</td>
+                    <td class="text-right amount" style="color:var(--accent-indigo);">${r.soldAmt.toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--text-secondary);">${r.estCogs.toLocaleString()}원</td>
+                    <td class="text-right amount ${gpCls}" style="font-weight:700;">${r.grossProfit >= 0 ? '' : '-'}${Math.abs(r.grossProfit).toLocaleString()}원</td>
+                    <td class="text-right amount ${gpCls}">${marginText}</td>
+                    <td class="text-right amount ${cashCls}">${r.cashDiff >= 0 ? '+' : '-'}${Math.abs(r.cashDiff).toLocaleString()}원</td>
+                </tr>
+            `;
+        }).join('');
+
+        const totBuyCount = rows.reduce((s, r) => s + r.buyCount, 0);
+        const totBuyQty = rows.reduce((s, r) => s + r.buyQty, 0);
+        const totBuyAmt = rows.reduce((s, r) => s + r.buyAmt, 0);
+        const totSoldCount = rows.reduce((s, r) => s + r.soldCount, 0);
+        const totSoldQty = rows.reduce((s, r) => s + r.soldQty, 0);
+        const totSoldAmt = rows.reduce((s, r) => s + r.soldAmt, 0);
+        const totEstCogs = rows.reduce((s, r) => s + r.estCogs, 0);
+        const totGrossProfit = totSoldAmt - totEstCogs;
+        const totMargin = totSoldAmt > 0 ? ((totGrossProfit / totSoldAmt) * 100).toFixed(1) + '%' : '-';
+        const totCashDiff = totSoldAmt - totBuyAmt;
+        const totGpCls = totGrossProfit >= 0 ? 'profit-positive' : 'profit-negative';
+        const totCashCls = totCashDiff >= 0 ? 'profit-positive' : 'profit-negative';
+
+        if (tfoot) {
+            tfoot.innerHTML = `
+                <tr class="total-row">
+                    <td style="font-weight:800;">합계 (${rows.length}개 기간)</td>
+                    <td class="text-center" style="font-weight:800;">${totBuyCount}건 / ${totBuyQty.toLocaleString()}개</td>
+                    <td class="text-right amount" style="font-weight:800;">${totBuyAmt.toLocaleString()}원</td>
+                    <td class="text-center" style="font-weight:800;">${totSoldCount}건 / ${totSoldQty.toLocaleString()}개</td>
+                    <td class="text-right amount" style="font-weight:800; color:var(--accent-indigo);">${totSoldAmt.toLocaleString()}원</td>
+                    <td class="text-right amount" style="font-weight:800;">${totEstCogs.toLocaleString()}원</td>
+                    <td class="text-right amount ${totGpCls}" style="font-weight:800;">${totGrossProfit >= 0 ? '' : '-'}${Math.abs(totGrossProfit).toLocaleString()}원</td>
+                    <td class="text-right amount ${totGpCls}" style="font-weight:800;">${totMargin}</td>
+                    <td class="text-right amount ${totCashCls}" style="font-weight:800;">${totCashDiff >= 0 ? '+' : '-'}${Math.abs(totCashDiff).toLocaleString()}원</td>
+                </tr>
+            `;
+        }
+
+        if (footer) {
+            footer.innerHTML = `
+                <span>💡 추정 판매원가는 품목코드별 평균매입단가 × 판매수량 기준이며, 매입 기록이 없는 품목은 원가 0원으로 계산됩니다.</span>
+                <span>기간 수지(B-A) = 해당 기간 판매 매출액 - 해당 기간 선매입 포함 매입액</span>
+            `;
+        }
+    }
+
+    function renderNgsReportChart(rows) {
+        const canvasId = 'ngs-inv-report-chart';
+        const ctx = document.getElementById(canvasId);
+        if (!ctx) return;
+
+        if (state.charts[canvasId]) {
+            state.charts[canvasId].destroy();
+        }
+
+        if (!rows || rows.length === 0) return;
+
+        state.charts[canvasId] = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: rows.map(r => r.shortLabel),
+                datasets: [
+                    {
+                        label: '매입액',
+                        data: rows.map(r => r.buyAmt),
+                        backgroundColor: 'rgba(244, 63, 94, 0.65)',
+                        borderColor: '#f43f5e',
+                        borderWidth: 1,
+                        borderRadius: 5,
+                        maxBarThickness: 36,
+                        order: 2
+                    },
+                    {
+                        label: '판매 매출액',
+                        data: rows.map(r => r.soldAmt),
+                        backgroundColor: 'rgba(99, 102, 241, 0.8)',
+                        borderColor: '#6366f1',
+                        borderWidth: 1,
+                        borderRadius: 5,
+                        maxBarThickness: 36,
+                        order: 2
+                    },
+                    {
+                        label: '추정 매출총이익',
+                        data: rows.map(r => r.grossProfit),
+                        type: 'line',
+                        borderColor: '#10b981',
+                        backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                        borderWidth: 2.5,
+                        pointBackgroundColor: '#ffffff',
+                        pointBorderColor: '#10b981',
+                        pointBorderWidth: 2,
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        tension: 0.25,
+                        fill: false,
+                        order: 1
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false
+                },
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        align: 'end',
+                        labels: {
+                            usePointStyle: true,
+                            padding: 16,
+                            font: { size: 12, weight: '600' },
+                            color: '#5c564a'
+                        }
+                    },
+                    tooltip: {
+                        backgroundColor: 'rgba(17, 24, 39, 0.95)',
+                        titleFont: { size: 12, weight: 'bold' },
+                        bodyFont: { size: 12 },
+                        padding: 12,
+                        cornerRadius: 8,
+                        callbacks: {
+                            title: items => {
+                                const idx = items[0].dataIndex;
+                                return rows[idx] ? rows[idx].label : '';
+                            },
+                            label: context => {
+                                const val = context.raw || 0;
+                                return ` ${context.dataset.label}: ${val.toLocaleString()}원`;
+                            },
+                            afterBody: items => {
+                                const idx = items[0].dataIndex;
+                                const r = rows[idx];
+                                if (!r) return [];
+                                const lines = [];
+                                if (r.soldAmt > 0) {
+                                    lines.push(` 마진율: ${r.marginRate.toFixed(1)}%`);
+                                }
+                                lines.push(` 기간 수지(판매-매입): ${r.cashDiff >= 0 ? '+' : '-'}${Math.abs(r.cashDiff).toLocaleString()}원`);
+                                return lines;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { display: false },
+                        ticks: {
+                            color: '#5c564a',
+                            font: { size: 11, weight: '600' }
+                        }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: 'rgba(0, 0, 0, 0.06)' },
+                        ticks: {
+                            color: '#8a8278',
+                            font: { size: 11 },
+                            callback: val => formatShortCurrency(val)
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    function renderNgsStockTable(skuSummary, searchTerm = '') {
+        const tbody = document.getElementById('ngs-inv-stock-tbody');
+        const tfoot = document.getElementById('ngs-inv-stock-tfoot');
+        const footer = document.getElementById('ngs-inv-stock-footer');
+        const alertBox = document.getElementById('ngs-inv-stock-alert');
+        if (!tbody) return;
+
+        const isTotal = state.ngsReportBasis === 'total';
+        const statusFilter = state.ngsStockStatusFilter || 'all';
+        const q = (searchTerm || '').trim().toLowerCase();
+
+        // Check negative stock items across all SKUs for warning banner
+        const negItems = skuSummary.filter(i => i.stockQty < 0);
+        if (alertBox) {
+            if (negItems.length > 0) {
+                const descList = negItems.map(i => `<strong>${escapeHtmlNgs(i.code)}</strong> (${i.stockQty.toLocaleString()}개)`).join(', ');
+                alertBox.innerHTML = `
+                    <span style="font-size:1.1rem; line-height:1;">⚠️</span>
+                    <div>
+                        <strong>매입 대비 판매 초과(음수 재고) 품목 감지:</strong> ${descList}<br>
+                        매입 내역에 다른 품목코드로 등록되었거나(예: <code>STLS-1250</code> 100개 매입) 미등록 매입 건이 있을 수 있습니다. 아래 품목별 현황에서 수량을 확인해 주세요.
+                    </div>
+                `;
+                alertBox.style.display = 'flex';
+            } else {
+                alertBox.style.display = 'none';
+            }
+        }
+
+        const filtered = skuSummary.filter(item => {
+            if (statusFilter === 'in-stock' && item.stockQty <= 5) return false;
+            if (statusFilter === 'low' && !(item.stockQty > 0 && item.stockQty <= 5)) return false;
+            if (statusFilter === 'out' && item.stockQty > 0) return false;
+            if (q) {
+                return (item.code && item.code.toLowerCase().includes(q)) ||
+                       (item.name && item.name.toLowerCase().includes(q));
+            }
+            return true;
+        });
+
+        if (filtered.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="11" class="text-center" style="padding:28px; color:var(--text-tertiary);">조건에 맞는 재고 품목이 없습니다.</td></tr>';
+            if (tfoot) tfoot.innerHTML = '';
+            if (footer) footer.innerHTML = '<span>0개 품목 조회됨</span>';
+            return;
+        }
+
+        let sumBuyQty = 0, sumBuyAmt = 0, sumSoldQty = 0, sumSoldAmt = 0, sumStockQty = 0, sumStockVal = 0;
+
+        tbody.innerHTML = filtered.map(c => {
+            const buyAmt = isTotal ? c.buyTotal : c.buySupply;
+            const avgBuy = Math.round(isTotal ? c.avgBuyTotal : c.avgBuySupply);
+            const soldAmt = isTotal ? c.soldTotal : c.soldSupply;
+            const avgSold = Math.round(isTotal ? c.avgSoldTotal : c.avgSoldSupply);
+            const stockVal = isTotal ? c.stockValueTotal : c.stockValueSupply;
+
+            sumBuyQty += c.buyQty;
+            sumBuyAmt += buyAmt;
+            sumSoldQty += c.soldQty;
+            sumSoldAmt += soldAmt;
+            sumStockQty += c.stockQty;
+            sumStockVal += stockVal;
+
+            let statusHTML = '';
+            let stockColor = 'var(--text-primary)';
+            if (c.stockQty < 0) {
+                statusHTML = '<span class="tag danger">매입확인필요</span>';
+                stockColor = 'var(--accent-rose)';
+            } else if (c.stockQty === 0) {
+                statusHTML = '<span class="tag correction">품절</span>';
+                stockColor = 'var(--accent-rose)';
+            } else if (c.stockQty <= 5) {
+                statusHTML = '<span class="tag warning">재고 부족</span>';
+                stockColor = '#b45309';
+            } else {
+                statusHTML = '<span class="tag success">보유중</span>';
+                stockColor = 'var(--accent-emerald)';
+            }
+
+            const soldRateStr = c.buyQty > 0 ? `${c.soldRate.toFixed(1)}%` : (c.soldQty > 0 ? '매입없음' : '0.0%');
+
+            return `
+                <tr>
+                    <td style="font-family:monospace; font-weight:700; font-size:0.82rem; color:var(--accent-indigo);">${escapeHtmlNgs(c.code)}</td>
+                    <td style="max-width:260px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtmlNgs(c.name)}">${escapeHtmlNgs(c.name)}</td>
+                    <td class="text-center" style="font-weight:600;">${c.buyQty.toLocaleString()}개</td>
+                    <td class="text-right amount">${avgBuy > 0 ? avgBuy.toLocaleString() + '원' : '-'}</td>
+                    <td class="text-right amount">${buyAmt.toLocaleString()}원</td>
+                    <td class="text-center" style="font-weight:600; color:var(--accent-indigo);">${c.soldQty.toLocaleString()}개<br><span style="font-size:0.72rem; color:var(--text-tertiary);">(${soldRateStr})</span></td>
+                    <td class="text-right amount">${avgSold > 0 ? avgSold.toLocaleString() + '원' : '-'}</td>
+                    <td class="text-right amount" style="color:var(--accent-indigo);">${soldAmt.toLocaleString()}원</td>
+                    <td class="text-center" style="font-weight:800; color:${stockColor};">${c.stockQty.toLocaleString()}개</td>
+                    <td class="text-right amount" style="font-weight:700;">${stockVal.toLocaleString()}원</td>
+                    <td class="text-center">${statusHTML}</td>
+                </tr>
+            `;
+        }).join('');
+
+        if (tfoot) {
+            tfoot.innerHTML = `
+                <tr class="total-row">
+                    <td colspan="2" class="text-center" style="font-weight:800;">합계 (${filtered.length}종)</td>
+                    <td class="text-center" style="font-weight:800;">${sumBuyQty.toLocaleString()}개</td>
+                    <td class="text-right">-</td>
+                    <td class="text-right amount" style="font-weight:800;">${sumBuyAmt.toLocaleString()}원</td>
+                    <td class="text-center" style="font-weight:800; color:var(--accent-indigo);">${sumSoldQty.toLocaleString()}개</td>
+                    <td class="text-right">-</td>
+                    <td class="text-right amount" style="font-weight:800; color:var(--accent-indigo);">${sumSoldAmt.toLocaleString()}원</td>
+                    <td class="text-center" style="font-weight:800;">${sumStockQty.toLocaleString()}개</td>
+                    <td class="text-right amount" style="font-weight:800; color:var(--accent-emerald);">${sumStockVal.toLocaleString()}원</td>
+                    <td class="text-center">-</td>
+                </tr>
+            `;
+        }
+
+        if (footer) {
+            const basisLabel = isTotal ? '합계(VAT포함)' : '공급가액';
+            footer.innerHTML = `
+                <span>총 ${filtered.length}개 품목 (전체 누적 재고 기준 · 금액 표시: ${basisLabel})</span>
+                <span class="table-footer-total">보유 재고 평가액 합계: <strong style="color:var(--accent-emerald);">${formatFullCurrency(sumStockVal)}</strong></span>
+            `;
+        }
+    }
+
+    function renderNgsSalesList(searchTerm = '') {
+        const data = getNgsFilteredRecords(state.ngsInvSalesData, true);
+        const q = (searchTerm || '').trim().toLowerCase();
+        const filtered = q
+            ? data.filter(r =>
+                (r.buyer && r.buyer.toLowerCase().includes(q)) ||
+                (r.code && r.code.toLowerCase().includes(q)) ||
+                (r.name && r.name.toLowerCase().includes(q)) ||
+                (r.dateNo && r.dateNo.toLowerCase().includes(q)))
+            : data;
+
+        const tbody = document.getElementById('ngs-inv-sales-tbody');
+        const tfoot = document.getElementById('ngs-inv-sales-tfoot');
+        const footer = document.getElementById('ngs-inv-sales-footer');
+        if (!tbody) return;
+
+        if (filtered.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center" style="padding:24px; color:var(--text-tertiary);">조회된 판매 내역이 없습니다.</td></tr>';
+            if (tfoot) tfoot.innerHTML = '';
+            if (footer) footer.innerHTML = '<span>0건 조회됨</span>';
+            return;
+        }
+
+        const totalQty = filtered.reduce((s, r) => s + (r.qty || 0), 0);
+        const totalSupply = filtered.reduce((s, r) => s + (r.supplyAmount || 0), 0);
+        const totalTax = filtered.reduce((s, r) => s + (r.taxAmount || 0), 0);
+        const totalAmount = filtered.reduce((s, r) => s + (r.totalAmount || 0), 0);
+
+        tbody.innerHTML = filtered.map(r => {
+            const origIdx = state.ngsInvSalesData.indexOf(r);
+            return `
+                <tr data-type="ngs-inv-sales" data-idx="${origIdx}">
+                    <td>${escapeHtmlNgs(r.dateNo)}</td>
+                    <td style="font-weight:600; color:var(--text-primary);">${escapeHtmlNgs(r.buyer || '-')}</td>
+                    <td style="font-family:monospace; font-size:0.82rem; color:var(--accent-indigo);">${escapeHtmlNgs(r.code || '-')}</td>
+                    <td style="max-width:240px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtmlNgs(r.name)}">${escapeHtmlNgs(r.name || '-')}</td>
+                    <td class="text-center" style="font-weight:600;">${(r.qty || 0).toLocaleString()}</td>
+                    <td class="text-right amount">${(r.unitPrice || 0).toLocaleString()}원</td>
+                    <td class="text-right amount">${(r.supplyAmount || 0).toLocaleString()}원</td>
+                    <td class="text-right amount">${(r.taxAmount || 0).toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--accent-indigo);">${(r.totalAmount || 0).toLocaleString()}원</td>
+                </tr>
+            `;
+        }).join('');
+
+        if (tfoot) {
+            tfoot.innerHTML = `
+                <tr class="total-row">
+                    <td colspan="4" class="text-center">합계 (${filtered.length}건)</td>
+                    <td class="text-center">${totalQty.toLocaleString()}개</td>
+                    <td class="text-right">-</td>
+                    <td class="text-right amount">${totalSupply.toLocaleString()}원</td>
+                    <td class="text-right amount">${totalTax.toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--accent-indigo);">${totalAmount.toLocaleString()}원</td>
+                </tr>
+            `;
+        }
+
+        if (footer) {
+            footer.innerHTML = `
+                <span>${filtered.length}건 조회됨 (총 수량: ${totalQty.toLocaleString()}개)</span>
+                <span class="table-footer-total" style="display:flex; gap:18px; flex-wrap:wrap; align-items:center;">
+                    <span>공급가액: <strong>${formatFullCurrency(totalSupply)}</strong></span>
+                    <span>부가세: <strong>${formatFullCurrency(totalTax)}</strong></span>
+                    <span>합계금액: <strong style="color:var(--accent-indigo);">${formatFullCurrency(totalAmount)}</strong></span>
+                </span>
+            `;
+        }
+    }
+
+    function renderNgsPurchaseList(searchTerm = '') {
+        const data = getNgsFilteredRecords(state.ngsInvPurchaseData, true);
+        const q = (searchTerm || '').trim().toLowerCase();
+        const filtered = q
+            ? data.filter(r =>
+                (r.supplier && r.supplier.toLowerCase().includes(q)) ||
+                (r.client && r.client.toLowerCase().includes(q)) ||
+                (r.spec && r.spec.toLowerCase().includes(q)) ||
+                (r.code && r.code.toLowerCase().includes(q)) ||
+                (r.name && r.name.toLowerCase().includes(q)) ||
+                (r.dateNo && r.dateNo.toLowerCase().includes(q)))
+            : data;
+
+        const tbody = document.getElementById('ngs-inv-purchase-tbody');
+        const tfoot = document.getElementById('ngs-inv-purchase-tfoot');
+        const footer = document.getElementById('ngs-inv-purchase-footer');
+        if (!tbody) return;
+
+        if (filtered.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="11" class="text-center" style="padding:24px; color:var(--text-tertiary);">조회된 매입 내역이 없습니다.</td></tr>';
+            if (tfoot) tfoot.innerHTML = '';
+            if (footer) footer.innerHTML = '<span>0건 조회됨</span>';
+            return;
+        }
+
+        const totalQty = filtered.reduce((s, r) => s + (r.qty || 0), 0);
+        const totalSupply = filtered.reduce((s, r) => s + (r.supplyAmount || 0), 0);
+        const totalTax = filtered.reduce((s, r) => s + (r.taxAmount || 0), 0);
+        const totalAmount = filtered.reduce((s, r) => s + (r.totalAmount || 0), 0);
+
+        tbody.innerHTML = filtered.map(r => {
+            const origIdx = state.ngsInvPurchaseData.indexOf(r);
+            return `
+                <tr data-type="ngs-inv-purchase" data-idx="${origIdx}">
+                    <td>${escapeHtmlNgs(r.dateNo)}</td>
+                    <td style="font-weight:600; color:var(--text-primary);">${escapeHtmlNgs(r.supplier || '-')}</td>
+                    <td>${escapeHtmlNgs(r.client || '-')}</td>
+                    <td>${escapeHtmlNgs(r.spec || '-')}</td>
+                    <td style="font-family:monospace; font-size:0.82rem; color:var(--accent-indigo);">${escapeHtmlNgs(r.code || '-')}</td>
+                    <td style="max-width:220px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtmlNgs(r.name)}">${escapeHtmlNgs(r.name || '-')}</td>
+                    <td class="text-center" style="font-weight:600;">${(r.qty || 0).toLocaleString()}</td>
+                    <td class="text-right amount">${(r.unitPrice || 0).toLocaleString()}원</td>
+                    <td class="text-right amount">${(r.supplyAmount || 0).toLocaleString()}원</td>
+                    <td class="text-right amount">${(r.taxAmount || 0).toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--text-primary);">${(r.totalAmount || 0).toLocaleString()}원</td>
+                </tr>
+            `;
+        }).join('');
+
+        if (tfoot) {
+            tfoot.innerHTML = `
+                <tr class="total-row">
+                    <td colspan="6" class="text-center">합계 (${filtered.length}건)</td>
+                    <td class="text-center">${totalQty.toLocaleString()}개</td>
+                    <td class="text-right">-</td>
+                    <td class="text-right amount">${totalSupply.toLocaleString()}원</td>
+                    <td class="text-right amount">${totalTax.toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--accent-indigo);">${totalAmount.toLocaleString()}원</td>
+                </tr>
+            `;
+        }
+
+        if (footer) {
+            footer.innerHTML = `
+                <span>${filtered.length}건 조회됨 (총 수량: ${totalQty.toLocaleString()}개)</span>
+                <span class="table-footer-total" style="display:flex; gap:18px; flex-wrap:wrap; align-items:center;">
+                    <span>공급가액: <strong>${formatFullCurrency(totalSupply)}</strong></span>
+                    <span>부가세: <strong>${formatFullCurrency(totalTax)}</strong></span>
+                    <span>합계금액: <strong style="color:var(--accent-indigo);">${formatFullCurrency(totalAmount)}</strong></span>
+                </span>
+            `;
+        }
+    }
+
 
     // ===== 고정지출 월별 산출 헬퍼 =====
     function getMonthlyFixedExpenses(monthKey) {
@@ -4449,11 +5489,28 @@
             'purchases': ['매입 내역', '세금계산서 기반 매입 세부내역을 확인합니다.'],
             'vat': ['부가세 신고', '2026년 상반기 부가가치세 신고를 위한 세금계산서 및 신용카드 매입 집계 현황입니다.'],
             'fixed-expenses': ['고정지출 관리', '인건비, 사무실비용, 고정 거래처 지출 내역입니다.'],
-            'ext-inventory': ['EXT 재고관리', '2026년 EXT 판매 목표 대비 실적 현황 및 품목별 재고관리입니다.']
+            'ext-inventory': ['EXT 재고관리', '2026년 EXT 판매 목표 대비 실적 현황 및 품목별 재고관리입니다.'],
+            'ngs-inventory': ['NGS 재고관리', '매입·판매 내역 기반 NGS 품목별 재고현황 및 연·분기·월 결산 보고서입니다.']
         };
         const [title, desc] = titles[viewName] || ['', ''];
         document.getElementById('page-title').textContent = title;
         document.getElementById('page-desc').textContent = desc;
+
+        // 뷰 전환 시 기간 드롭다운 갱신 (월별/분기별 모드인 경우)
+        if (state.currentPeriod !== 'all') {
+            const subSelect = document.getElementById('sub-period-select');
+            if (subSelect) {
+                const periods = getAvailablePeriods(state.currentPeriod);
+                subSelect.innerHTML = periods.map(p => {
+                    const label = state.currentPeriod === 'monthly' ? getMonthLabel(p) : getQuarterLabel(p);
+                    return `<option value="${p}">${label}</option>`;
+                }).join('');
+                if (!periods.includes(state.selectedSubPeriod)) {
+                    state.selectedSubPeriod = periods[0] || null;
+                }
+                if (state.selectedSubPeriod) subSelect.value = state.selectedSubPeriod;
+            }
+        }
 
         renderCurrentView();
 
@@ -4473,6 +5530,7 @@
             case 'vat': renderVatView(); break;
             case 'fixed-expenses': renderFixedExpensesView(); break;
             case 'ext-inventory': renderExtInventoryView(); break;
+            case 'ngs-inventory': renderNgsInventoryView(); break;
         }
     }
 
@@ -4509,7 +5567,39 @@
         const title = document.getElementById('modal-title');
         let html = '';
 
-        if (type === 'nujen-sales') {
+        if (type === 'ngs-inv-sales') {
+            const r = state.ngsInvSalesData[idx];
+            if (!r) return;
+            title.textContent = 'NGS 판매 거래 상세';
+            html = buildDetailHTML([
+                ['일자-No.', r.dateNo],
+                ['거래처명', r.buyer || '-'],
+                ['품목코드', r.code || '-'],
+                ['품목명(규격)', r.name || '-'],
+                ['수량', (r.qty || 0).toLocaleString() + '개'],
+                ['단가', formatFullCurrency(r.unitPrice || 0)],
+                ['공급가액', formatFullCurrency(r.supplyAmount || 0)],
+                ['부가세', formatFullCurrency(r.taxAmount || 0)],
+                ['합계금액', { value: formatFullCurrency(r.totalAmount || 0), highlight: true }]
+            ]);
+        } else if (type === 'ngs-inv-purchase') {
+            const r = state.ngsInvPurchaseData[idx];
+            if (!r) return;
+            title.textContent = 'NGS 매입 거래 상세';
+            html = buildDetailHTML([
+                ['일자-No.', r.dateNo],
+                ['구매처명', r.supplier || '-'],
+                ['납품처', r.client || '-'],
+                ['사양', r.spec || '-'],
+                ['품목코드', r.code || '-'],
+                ['품목명(규격)', r.name || '-'],
+                ['수량', (r.qty || 0).toLocaleString() + '개'],
+                ['단가', formatFullCurrency(r.unitPrice || 0)],
+                ['공급가액', formatFullCurrency(r.supplyAmount || 0)],
+                ['부가세', formatFullCurrency(r.taxAmount || 0)],
+                ['합계금액', { value: formatFullCurrency(r.totalAmount || 0), highlight: true }]
+            ]);
+        } else if (type === 'nujen-sales') {
             const r = state.nujenSalesData[idx];
             if (!r) return;
             title.textContent = '뉴진스 매출 상세';
@@ -4661,6 +5751,55 @@
         if (extInvSalesSearch) {
             extInvSalesSearch.addEventListener('input', e => {
                 renderExtInvSalesList(e.target.value);
+            });
+        }
+
+        // NGS 재고관리 컨트롤 이벤트
+        document.querySelectorAll('#ngs-report-period-tabs .filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.ngsReportGranularity = btn.dataset.ngsGranularity;
+                renderNgsInventoryView();
+            });
+        });
+        document.querySelectorAll('#ngs-report-basis-tabs .filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.ngsReportBasis = btn.dataset.ngsBasis;
+                renderNgsInventoryView();
+            });
+        });
+        const ngsYearFilter = document.getElementById('ngs-report-year-filter');
+        if (ngsYearFilter) {
+            ngsYearFilter.addEventListener('change', e => {
+                state.ngsReportYear = e.target.value;
+                renderNgsInventoryView();
+            });
+        }
+        document.querySelectorAll('#ngs-stock-status-filter .filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.ngsStockStatusFilter = btn.dataset.stockStatus;
+                document.querySelectorAll('#ngs-stock-status-filter .filter-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                const skuSummary = getNgsInventorySummaryByCode();
+                renderNgsStockTable(skuSummary, (document.getElementById('ngs-inv-stock-search') || {}).value || '');
+            });
+        });
+        const ngsStockSearch = document.getElementById('ngs-inv-stock-search');
+        if (ngsStockSearch) {
+            ngsStockSearch.addEventListener('input', e => {
+                const skuSummary = getNgsInventorySummaryByCode();
+                renderNgsStockTable(skuSummary, e.target.value);
+            });
+        }
+        const ngsSalesSearch = document.getElementById('ngs-inv-sales-search');
+        if (ngsSalesSearch) {
+            ngsSalesSearch.addEventListener('input', e => {
+                renderNgsSalesList(e.target.value);
+            });
+        }
+        const ngsPurchaseSearch = document.getElementById('ngs-inv-purchase-search');
+        if (ngsPurchaseSearch) {
+            ngsPurchaseSearch.addEventListener('input', e => {
+                renderNgsPurchaseList(e.target.value);
             });
         }
 
@@ -5560,6 +6699,28 @@
             state.extInvSalesData = state.extInvSalesData.concat(newItems);
             state.extInvSalesData.sort((a, b) => b.dateNo.localeCompare(a.dateNo));
             localStorage.setItem('custom_ext_inv_sales_data', JSON.stringify(state.extInvSalesData));
+        } else if (type === 'ngs-inv-purchase') {
+            const newItems = parseNgsInvPurchaseCSV(csvText);
+
+            if (newItems.length === 0) throw new Error('등록할 수 있는 NGS 매입 행이 없습니다. 양식에 맞춰 업로드해 주세요.');
+
+            newItems.forEach(newItem => {
+                state.ngsInvPurchaseData = state.ngsInvPurchaseData.filter(item => !(item.dateNo === newItem.dateNo && item.code === newItem.code && item.qty === newItem.qty && item.supplyAmount === newItem.supplyAmount));
+            });
+            state.ngsInvPurchaseData = state.ngsInvPurchaseData.concat(newItems);
+            state.ngsInvPurchaseData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
+            localStorage.setItem('custom_ngs_inv_purchase_data', JSON.stringify(state.ngsInvPurchaseData));
+        } else if (type === 'ngs-inv-sales') {
+            const newItems = parseNgsInvSalesCSV(csvText);
+
+            if (newItems.length === 0) throw new Error('등록할 수 있는 NGS 판매 행이 없습니다. 양식에 맞춰 업로드해 주세요.');
+
+            newItems.forEach(newItem => {
+                state.ngsInvSalesData = state.ngsInvSalesData.filter(item => !(item.dateNo === newItem.dateNo && item.code === newItem.code && item.qty === newItem.qty && item.supplyAmount === newItem.supplyAmount));
+            });
+            state.ngsInvSalesData = state.ngsInvSalesData.concat(newItems);
+            state.ngsInvSalesData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
+            localStorage.setItem('custom_ngs_inv_sales_data', JSON.stringify(state.ngsInvSalesData));
         }
     }
 
@@ -5574,7 +6735,9 @@
             offCols: state.fixedOfficeColumns,
             venCols: state.fixedVendorColumns,
             extSales: state.extInvSalesData,
-            extAddPurchase: state.extInvAddPurchaseData
+            extAddPurchase: state.extInvAddPurchaseData,
+            ngsPurchase: state.ngsInvPurchaseData,
+            ngsSales: state.ngsInvSalesData
         };
         const jsonStr = JSON.stringify(shareObj);
         const encoded = btoa(encodeURIComponent(jsonStr).replace(/%([0-9A-F]{2})/g, (match, p1) => {
@@ -5655,6 +6818,16 @@
         if (Array.isArray(shared.extAddPurchase) && shared.extAddPurchase.length > 0) {
             state.extInvAddPurchaseData = shared.extAddPurchase;
             localStorage.setItem('custom_ext_inv_add_purchase_data', JSON.stringify(state.extInvAddPurchaseData));
+            modified = true;
+        }
+        if (Array.isArray(shared.ngsPurchase) && shared.ngsPurchase.length > 0) {
+            state.ngsInvPurchaseData = shared.ngsPurchase;
+            localStorage.setItem('custom_ngs_inv_purchase_data', JSON.stringify(state.ngsInvPurchaseData));
+            modified = true;
+        }
+        if (Array.isArray(shared.ngsSales) && shared.ngsSales.length > 0) {
+            state.ngsInvSalesData = shared.ngsSales;
+            localStorage.setItem('custom_ngs_inv_sales_data', JSON.stringify(state.ngsInvSalesData));
             modified = true;
         }
 
