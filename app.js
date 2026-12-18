@@ -4354,6 +4354,7 @@
                     <td style="font-family:monospace;font-size:0.82rem;color:var(--text-secondary);">${r.code || '-'}</td>
                     <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;">${r.name || '-'}</td>
                     <td class="text-center">${(r.qty || 0).toLocaleString()}</td>
+                    <td class="text-right amount" style="color:var(--text-secondary);">${(r.unitPrice || 0).toLocaleString()}원</td>
                     <td class="text-right amount ${r.totalAmount < 0 ? 'negative' : ''}">${(r.totalAmount || 0).toLocaleString()}원</td>
                     <td class="text-right amount">${(r.supplyAmount || 0).toLocaleString()}원</td>
                     <td class="text-right amount">${(r.taxAmount || 0).toLocaleString()}원</td>
@@ -4367,6 +4368,7 @@
                 <tr class="total-row">
                     <td colspan="4" class="text-center">합계</td>
                     <td class="text-center">${totalQty.toLocaleString()}개</td>
+                    <td class="text-right">-</td>
                     <td class="text-right amount" style="color:var(--accent-indigo);">${totalAmount.toLocaleString()}원</td>
                     <td class="text-right amount">${totalSupply.toLocaleString()}원</td>
                     <td class="text-right amount">${totalTax.toLocaleString()}원</td>
@@ -7386,13 +7388,13 @@
                 (r.code && r.code.toLowerCase().includes(searchTerm)))
             : data;
 
-        const aoa = [['일자', '거래처명', '품목코드', '품목명', '수량', '합계금액', '공급가액', '세액']];
+        const aoa = [['일자', '거래처명', '품목코드', '품목명', '수량', '매입단가', '합계금액', '공급가액', '세액']];
         let totQty = 0, totAmt = 0, totSup = 0, totTax = 0;
         filtered.forEach(r => {
             totQty += (r.qty || 0); totAmt += (r.totalAmount || 0); totSup += (r.supplyAmount || 0); totTax += (r.taxAmount || 0);
-            aoa.push([(r.dateNo || '').split(' ')[0], r.buyer || '', r.code || '', r.name || '', r.qty || 0, r.totalAmount || 0, r.supplyAmount || 0, r.taxAmount || 0]);
+            aoa.push([(r.dateNo || '').split(' ')[0], r.buyer || '', r.code || '', r.name || '', r.qty || 0, r.unitPrice || 0, r.totalAmount || 0, r.supplyAmount || 0, r.taxAmount || 0]);
         });
-        aoa.push([`합계 (${filtered.length}건)`, '', '', '', totQty, totAmt, totSup, totTax]);
+        aoa.push([`합계 (${filtered.length}건)`, '', '', '', totQty, '', totAmt, totSup, totTax]);
         return createExcelSheet(aoa);
     }
 
