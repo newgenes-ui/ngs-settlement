@@ -1430,33 +1430,6 @@ tr.total-row td.profit-negative, tr.total-row td.ratio-negative {
     transform: translateY(0);
 }
 
-.btn-excel-all {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 7px 14px;
-    background: linear-gradient(135deg, #059669, #10b981);
-    color: #ffffff;
-    border: none;
-    border-radius: 8px;
-    font-size: 0.82rem;
-    font-weight: 600;
-    cursor: pointer;
-    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.3);
-    transition: all 0.2s ease;
-    white-space: nowrap;
-}
-
-.btn-excel-all:hover {
-    background: linear-gradient(135deg, #047857, #059669);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.42);
-}
-
-.btn-excel-all:active {
-    transform: translateY(0);
-}
-
 .btn-excel-download {
     display: inline-flex;
     align-items: center;
