@@ -5035,7 +5035,14 @@
             const basisLabel = isTotal ? '합계(VAT포함)' : '공급가액';
             footer.innerHTML = `
                 <span>총 ${filtered.length}개 품목 (전체 누적 재고 기준 · 금액 표시: ${basisLabel})</span>
-                <span class="table-footer-total">보유 재고 평가액 합계: <strong style="color:var(--accent-emerald);">${formatFullCurrency(sumStockVal)}</strong></span>
+                <span class="table-footer-total" style="display:flex; gap:8px 16px; flex-wrap:wrap; align-items:center;">
+                    <span>매입수량: <strong>${sumBuyQty.toLocaleString()}개</strong></span>
+                    <span>매입금액: <strong>${formatFullCurrency(sumBuyAmt)}</strong></span>
+                    <span>판매수량: <strong style="color:var(--accent-indigo);">${sumSoldQty.toLocaleString()}개</strong></span>
+                    <span>판매금액: <strong style="color:var(--accent-indigo);">${formatFullCurrency(sumSoldAmt)}</strong></span>
+                    <span>잔여수량: <strong>${sumStockQty.toLocaleString()}개</strong></span>
+                    <span>재고 평가액: <strong style="color:var(--accent-emerald);">${formatFullCurrency(sumStockVal)}</strong></span>
+                </span>
             `;
         }
     }
