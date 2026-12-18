@@ -661,6 +661,14 @@
             const savedNujenSales = localStorage.getItem('custom_nujen_sales_data');
             const savedExtInvSales = localStorage.getItem('custom_ext_inv_sales_data');
             const savedExtInvAddPurchase = localStorage.getItem('custom_ext_inv_add_purchase_data');
+
+            // NGS 재고관리 서버 CSV 교체 시 기존 브라우저 캐시(localStorage) 자동 초기화
+            const NGS_INV_DATA_VERSION = '20261218_rev1';
+            if (localStorage.getItem('ngs_inv_data_version') !== NGS_INV_DATA_VERSION) {
+                localStorage.removeItem('custom_ngs_inv_purchase_data');
+                localStorage.removeItem('custom_ngs_inv_sales_data');
+                localStorage.setItem('ngs_inv_data_version', NGS_INV_DATA_VERSION);
+            }
             const savedNgsInvPurchase = localStorage.getItem('custom_ngs_inv_purchase_data');
             const savedNgsInvSales = localStorage.getItem('custom_ngs_inv_sales_data');
 
@@ -716,6 +724,7 @@
                 })(),
                 (async () => {
                     const candidateFiles = [
+                        `뉴진스 재고관리/매입수정.csv?v=${t}`,
                         `뉴진스 재고관리/매입.csv?v=${t}`
                     ];
                     for (const f of candidateFiles) {
@@ -731,6 +740,7 @@
                 })(),
                 (async () => {
                     const candidateFiles = [
+                        `뉴진스 재고관리/판매_12.18_수정.csv?v=${t}`,
                         `뉴진스 재고관리/판매_12.17.csv?v=${t}`,
                         `뉴진스 재고관리/판매.csv?v=${t}`
                     ];
