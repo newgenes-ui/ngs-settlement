@@ -648,6 +648,64 @@
         return items;
     }
 
+    // ===== 엑셀 워크시트 -> CSV 변환 (필터로 숨긴 행 자동 제외) =====
+    function sheetToVisibleCsv(worksheet) {
+        if (!worksheet || !worksheet['!ref'] || typeof XLSX === 'undefined') return '';
+        const range = XLSX.utils.decode_range(worksheet['!ref']);
+        const rowsMeta = worksheet['!rows'] || [];
+        const lines = [];
+
+        for (let r = range.s.r; r <= range.e.r; r++) {
+            if (rowsMeta[r] && rowsMeta[r].hidden) continue;
+            const cols = [];
+            for (let c = range.s.c; c <= range.e.c; c++) {
+                const addr = XLSX.utils.encode_cell({ r, c });
+                const cell = worksheet[addr];
+                let val = '';
+                if (cell) {
+                    if (cell.t === 'd' && cell.v instanceof Date) {
+                        const y = cell.v.getFullYear();
+                        const m = String(cell.v.getMonth() + 1).padStart(2, '0');
+                        const d = String(cell.v.getDate()).padStart(2, '0');
+                        val = `${y}-${m}-${d}`;
+                    } else if (cell.w !== undefined && cell.w !== null) {
+                        val = String(cell.w);
+                    } else if (cell.v !== undefined && cell.v !== null) {
+                        val = String(cell.v);
+                    }
+                }
+                if (/[",\r\n]/.test(val)) {
+                    val = '"' + val.replace(/"/g, '""') + '"';
+                }
+                cols.push(val);
+            }
+            lines.push(cols.join(','));
+        }
+        return lines.join('\n');
+    }
+
+    async function fetchCsvOrExcel(candidateFiles) {
+        for (const f of candidateFiles) {
+            try {
+                const r = await fetch(encodeURI(f));
+                if (!r.ok) continue;
+                const cleanPath = f.split('?')[0].toLowerCase();
+                if ((cleanPath.endsWith('.xlsx') || cleanPath.endsWith('.xls')) && typeof XLSX !== 'undefined') {
+                    const buf = await r.arrayBuffer();
+                    if (!buf || buf.byteLength === 0) continue;
+                    const wb = XLSX.read(new Uint8Array(buf), { type: 'array', cellDates: true, cellStyles: true });
+                    const ws = wb.Sheets[wb.SheetNames[0]];
+                    const csv = sheetToVisibleCsv(ws);
+                    if (csv && csv.trim().length > 0) return csv;
+                } else {
+                    const txt = await r.text();
+                    if (txt && txt.trim().length > 0) return txt;
+                }
+            } catch (e) {}
+        }
+        return null;
+    }
+
     // ===== 데이터 로드 =====
     async function loadData() {
         try {
@@ -662,8 +720,8 @@
             const savedExtInvSales = localStorage.getItem('custom_ext_inv_sales_data');
             const savedExtInvAddPurchase = localStorage.getItem('custom_ext_inv_add_purchase_data');
 
-            // NGS 재고관리 서버 CSV 교체 시 기존 브라우저 캐시(localStorage) 자동 초기화
-            const NGS_INV_DATA_VERSION = '20261218_rev1';
+            // NGS 재고관리 서버 CSV/엑셀 교체 시 기존 브라우저 캐시(localStorage) 자동 초기화
+            const NGS_INV_DATA_VERSION = '20261218_rev2';
             if (localStorage.getItem('ngs_inv_data_version') !== NGS_INV_DATA_VERSION) {
                 localStorage.removeItem('custom_ngs_inv_purchase_data');
                 localStorage.removeItem('custom_ngs_inv_sales_data');
@@ -722,39 +780,22 @@
                     }
                     return combinedItems;
                 })(),
-                (async () => {
-                    const candidateFiles = [
-                        `뉴진스 재고관리/매입수정.csv?v=${t}`,
-                        `뉴진스 재고관리/매입.csv?v=${t}`
-                    ];
-                    for (const f of candidateFiles) {
-                        try {
-                            const r = await fetch(encodeURI(f));
-                            if (r.ok) {
-                                const txt = await r.text();
-                                if (txt && txt.trim().length > 0) return txt;
-                            }
-                        } catch(e) {}
-                    }
-                    return null;
-                })(),
-                (async () => {
-                    const candidateFiles = [
-                        `뉴진스 재고관리/판매_12.18_수정.csv?v=${t}`,
-                        `뉴진스 재고관리/판매_12.17.csv?v=${t}`,
-                        `뉴진스 재고관리/판매.csv?v=${t}`
-                    ];
-                    for (const f of candidateFiles) {
-                        try {
-                            const r = await fetch(encodeURI(f));
-                            if (r.ok) {
-                                const txt = await r.text();
-                                if (txt && txt.trim().length > 0) return txt;
-                            }
-                        } catch(e) {}
-                    }
-                    return null;
-                })()
+                fetchCsvOrExcel([
+                    `뉴진스 재고관리/매입수정1.xlsx?v=${t}`,
+                    `뉴진스 재고관리/매입수정1.csv?v=${t}`,
+                    `뉴진스 재고관리/매입수정.xlsx?v=${t}`,
+                    `뉴진스 재고관리/매입수정.csv?v=${t}`,
+                    `뉴진스 재고관리/매입.xlsx?v=${t}`,
+                    `뉴진스 재고관리/매입.csv?v=${t}`
+                ]),
+                fetchCsvOrExcel([
+                    `뉴진스 재고관리/판매_12.18_수정.xlsx?v=${t}`,
+                    `뉴진스 재고관리/판매_12.18_수정.csv?v=${t}`,
+                    `뉴진스 재고관리/판매_12.17.xlsx?v=${t}`,
+                    `뉴진스 재고관리/판매_12.17.csv?v=${t}`,
+                    `뉴진스 재고관리/판매.xlsx?v=${t}`,
+                    `뉴진스 재고관리/판매.csv?v=${t}`
+                ])
             ];
 
             const [salesText, cardText, purchaseText, extPurchaseText, extSalesText, nujenPurchaseText, nujenSalesText, extInvPurchaseText, extInvSalesText, extInvAddPurchaseItems, ngsInvPurchaseText, ngsInvSalesText] = await Promise.all(fetches);
@@ -6284,10 +6325,10 @@
                 if (isExcel) {
                     if (typeof XLSX !== 'undefined') {
                         try {
-                            const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+                            const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array', cellDates: true, cellStyles: true });
                             const firstSheetName = workbook.SheetNames[0];
                             const worksheet = workbook.Sheets[firstSheetName];
-                            const csv = XLSX.utils.sheet_to_csv(worksheet, { dateNF: 'YYYY-MM-DD' });
+                            const csv = sheetToVisibleCsv(worksheet);
                             resolve(csv);
                             return;
                         } catch (err) {
