@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Noto+Sans+KR:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="index.css?v=20261218_1045">
+    <link rel="stylesheet" href="index.css?v=20261218_1105">
 </head>
 <body>
     <div class="app-container">
@@ -114,6 +114,10 @@
                     <span class="topbar-desc" id="page-desc">매출, 카드매출, 매입 종합 현황을 확인합니다.</span>
                 </div>
                 <div class="topbar-actions">
+                    <button class="btn-excel-all" id="btn-export-all-excel" onclick="window.exportExcel('all')" title="전체 결산 자료를 시트별로 정리한 엑셀 파일(.xlsx)로 한 번에 다운로드합니다.">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span>전체 엑셀 다운로드</span>
+                    </button>
                     <button class="btn-share-link" id="btn-share-link" title="내가 직접 입력하거나 수정한 모든 내역(신용카드 매입, 고정지출 등)이 100% 반영된 공유 링크를 복사합니다.">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
                         <span>공유 링크 복사</span>
@@ -160,6 +164,13 @@
                     </div>
 
                     <div class="summary-table-card">
+                        <div class="table-header" style="display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--border-subtle);">
+                            <h3 style="margin: 0; font-size: 1rem; font-weight: 700; color: var(--text-primary);">기간별 손익 요약표</h3>
+                            <button class="btn-excel-download" onclick="window.exportExcel('dashboard-summary')">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                <span>엑셀 다운로드</span>
+                            </button>
+                        </div>
                         <table class="summary-table" id="summary-table">
                             <thead>
                                 <tr>
@@ -219,9 +230,15 @@
 
                     <!-- 월별 세부 정산 테이블 -->
                     <div class="summary-table-card">
-                        <div class="table-header" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-subtle);">
-                            <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700; color: var(--text-primary);">월별 영업순이익 정산표</h3>
-                            <span style="font-size: 0.8rem; color: var(--text-secondary);">단위: 원 (공급가액 기준 정산)</span>
+                        <div class="table-header" style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; gap: 10px;">
+                            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+                                <h3 style="margin: 0; font-size: 1.1rem; font-weight: 700; color: var(--text-primary);">월별 영업순이익 정산표</h3>
+                                <span style="font-size: 0.8rem; color: var(--text-secondary);">단위: 원 (공급가액 기준 정산)</span>
+                            </div>
+                            <button class="btn-excel-download" onclick="window.exportExcel('operating-profit')">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                <span>엑셀 다운로드</span>
+                            </button>
                         </div>
                         <div style="overflow-x: auto;">
                             <table class="summary-table" id="operating-profit-table">
@@ -253,7 +270,11 @@
                         <div class="table-header">
                             <h3>매출 세부내역</h3>
                             <div class="table-actions">
-                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('sales')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm); margin-right:10px;">월별 CSV 등록하기</button>
+                                <button class="btn-excel-download" onclick="window.exportExcel('sales')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
+                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('sales')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm);">월별 CSV 등록하기</button>
                                 <div class="search-box">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
                                     <input type="text" id="sales-search" placeholder="거래처명, 품목 검색...">
@@ -289,6 +310,10 @@
                         <div class="table-header">
                             <h3>카드매출 세부내역</h3>
                             <div class="table-actions">
+                                <button class="btn-excel-download" onclick="window.exportExcel('card-sales')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
                                 <button class="btn-csv-upload" onclick="window.openCsvUploadModal('card')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm);">월별 CSV 등록하기</button>
                             </div>
                         </div>
@@ -319,7 +344,11 @@
                         <div class="table-header">
                             <h3>매입 세부내역</h3>
                             <div class="table-actions">
-                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('purchases')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm); margin-right:10px;">월별 CSV 등록하기</button>
+                                <button class="btn-excel-download" onclick="window.exportExcel('purchases')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
+                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('purchases')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm);">월별 CSV 등록하기</button>
                                 <div class="search-box">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
                                     <input type="text" id="purchases-search" placeholder="거래처명, 품목 검색...">
@@ -356,8 +385,12 @@
                         <div class="table-header">
                             <h3>사업용신용카드 매입내역누계 (2026년 상반기)</h3>
                             <div class="table-actions">
-                                <span style="font-size: 0.8rem; color: var(--text-secondary); margin-right: 10px;">※ 숫자를 직접 클릭하여 값을 수정할 수 있습니다. (수정 시 실시간 합계 연동 및 자동 저장)</span>
-                                <button id="btn-vat-register" style="font-size:0.85rem; padding:6px 12px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm); margin-right:10px;">월별등록</button>
+                                <span style="font-size: 0.8rem; color: var(--text-secondary); margin-right: 4px;">※ 숫자를 직접 클릭하여 값을 수정할 수 있습니다. (수정 시 실시간 합계 연동 및 자동 저장)</span>
+                                <button class="btn-excel-download" onclick="window.exportExcel('vat')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
+                                <button id="btn-vat-register" style="font-size:0.85rem; padding:6px 12px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm);">월별등록</button>
                                 <button id="btn-reset-vat" style="font-size:0.85rem; padding:6px 12px; border-radius:6px; background:var(--bg-secondary); color:var(--text-primary); border:1px solid var(--border); cursor:pointer;">초기화</button>
                             </div>
                         </div>
@@ -414,7 +447,11 @@
                                     </select>
                                 </div>
                             </div>
-                            <div style="display: flex; gap: 8px;">
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                <button class="btn-excel-download" onclick="window.exportExcel('fixed-expenses')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
                                 <button id="btn-fixed-register" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm);">월별등록</button>
                                 <button id="btn-fixed-new-item" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--bg-secondary); color:var(--text-primary); border:1px solid var(--border); cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm);">신규등록</button>
                             </div>
@@ -502,6 +539,12 @@
                     <div class="table-card">
                         <div class="table-header">
                             <h3>📦 품목별 재고 현황</h3>
+                            <div class="table-actions">
+                                <button class="btn-excel-download" onclick="window.exportExcel('ext-inv-stock')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
+                            </div>
                         </div>
                         <div class="table-wrapper">
                             <table class="data-table" id="ext-inv-table">
@@ -529,6 +572,10 @@
                         <div class="table-header">
                             <h3>🛒 추가 매입 현황 (기초매입 미반영)</h3>
                             <div class="table-actions">
+                                <button class="btn-excel-download" onclick="window.exportExcel('ext-inv-add-purchase')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
                                 <button class="btn-csv-upload" onclick="window.openCsvUploadModal('ext-inv-add-purchase')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm);">월별 CSV 등록하기</button>
                             </div>
                         </div>
@@ -557,7 +604,11 @@
                         <div class="table-header">
                             <h3>📋 판매현황 리스트</h3>
                             <div class="table-actions">
-                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('ext-inv-sales')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm); margin-right:10px;">월별 CSV 등록하기</button>
+                                <button class="btn-excel-download" onclick="window.exportExcel('ext-inv-sales')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
+                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('ext-inv-sales')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm);">월별 CSV 등록하기</button>
                                 <div class="search-box">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
                                     <input type="text" id="ext-inv-sales-search" placeholder="거래처명, 품목 검색...">
@@ -611,6 +662,10 @@
                                     <button class="filter-btn active" data-ngs-basis="supply">공급가액</button>
                                     <button class="filter-btn" data-ngs-basis="total">합계(VAT)</button>
                                 </div>
+                                <button class="btn-excel-download" onclick="window.exportExcel('ngs-inv-report')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
                             </div>
                         </div>
 
@@ -662,6 +717,10 @@
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
                                     <input type="text" id="ngs-inv-stock-search" placeholder="품목코드, 품목명 검색...">
                                 </div>
+                                <button class="btn-excel-download" onclick="window.exportExcel('ngs-inv-stock')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
                             </div>
                         </div>
                         <div id="ngs-inv-stock-alert" class="ngs-stock-alert" style="display:none;"></div>
@@ -694,7 +753,11 @@
                         <div class="table-header">
                             <h3>📋 NGS 판매 내역</h3>
                             <div class="table-actions">
-                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('ngs-inv-sales')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm); margin-right:10px;">판매 엑셀/CSV 등록</button>
+                                <button class="btn-excel-download" onclick="window.exportExcel('ngs-inv-sales')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
+                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('ngs-inv-sales')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm);">판매 엑셀/CSV 등록</button>
                                 <div class="search-box">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
                                     <input type="text" id="ngs-inv-sales-search" placeholder="거래처명, 품목코드, 품목명 검색...">
@@ -728,7 +791,11 @@
                         <div class="table-header">
                             <h3>🛒 NGS 매입 내역</h3>
                             <div class="table-actions">
-                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('ngs-inv-purchase')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm); margin-right:10px;">매입 엑셀/CSV 등록</button>
+                                <button class="btn-excel-download" onclick="window.exportExcel('ngs-inv-purchase')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
+                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('ngs-inv-purchase')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm);">매입 엑셀/CSV 등록</button>
                                 <div class="search-box">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
                                     <input type="text" id="ngs-inv-purchase-search" placeholder="구매처, 납품처, 품목 검색...">
@@ -808,7 +875,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261218_1045"></script>
+    <script src="app.js?v=20261218_1105"></script>
     <script>
         function toggleDashboardChart(type) {
             const title = document.getElementById('dashboard-chart-title');

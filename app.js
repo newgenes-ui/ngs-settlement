@@ -6948,6 +6948,717 @@
         });
     }
 
+    // ===== 엑셀(.xlsx) 다운로드 엔진 =====
+    function getExportDateStamp() {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, '0');
+        const d = String(now.getDate()).padStart(2, '0');
+        return `${y}${m}${d}`;
+    }
+
+    function getDisplayWidth(val) {
+        if (val === null || val === undefined) return 0;
+        const str = String(val);
+        let w = 0;
+        for (let i = 0; i < str.length; i++) {
+            const code = str.charCodeAt(i);
+            w += (code > 127) ? 2 : 1;
+        }
+        return w;
+    }
+
+    function createExcelSheet(aoa, pctColIndices = []) {
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        const pctSet = new Set(pctColIndices);
+        const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
+
+        for (let r = range.s.r + 1; r <= range.e.r; r++) {
+            for (let c = range.s.c; c <= range.e.c; c++) {
+                const addr = XLSX.utils.encode_cell({ r, c });
+                const cell = ws[addr];
+                if (!cell || cell.t !== 'n') continue;
+                cell.z = pctSet.has(c) ? '0.0%' : '#,##0';
+            }
+        }
+
+        const colWidths = [];
+        for (let c = range.s.c; c <= range.e.c; c++) {
+            let maxW = 8;
+            for (let r = range.s.r; r <= range.e.r; r++) {
+                const raw = aoa[r] && aoa[r][c] !== undefined ? aoa[r][c] : '';
+                let displayVal = raw;
+                if (typeof raw === 'number') {
+                    displayVal = pctSet.has(c) ? `${(raw * 100).toFixed(1)}%` : raw.toLocaleString();
+                }
+                const w = getDisplayWidth(displayVal);
+                if (w > maxW) maxW = w;
+            }
+            colWidths.push({ wch: Math.min(Math.max(maxW + 3, 10), 46) });
+        }
+        ws['!cols'] = colWidths;
+        return ws;
+    }
+
+    function buildDashboardSummarySheet() {
+        const isQuarterly = state.currentPeriod === 'quarterly';
+        const bucketSet = new Set();
+        const getKey = isQuarterly ? getQuarter : getMonth;
+
+        state.salesData.forEach(r => { const k = getKey(r.date); if (k) bucketSet.add(k); });
+        state.cardSalesData.forEach(r => { const k = getKey(r.date); if (k) bucketSet.add(k); });
+        state.purchaseData.forEach(r => { const k = getKey(r.date); if (k) bucketSet.add(k); });
+        const sortedKeys = [...bucketSet].sort();
+
+        const salesByKey = {};
+        const cardByKey = {};
+        const purchasesByKey = {};
+        sortedKeys.forEach(k => { salesByKey[k] = 0; cardByKey[k] = 0; purchasesByKey[k] = 0; });
+
+        state.salesData.forEach(r => { const k = getKey(r.date); if (k) salesByKey[k] += (r.totalAmount || 0); });
+        state.cardSalesData.forEach(r => { const k = getKey(r.date); if (k) cardByKey[k] += (r.totalAmount || 0); });
+        state.purchaseData.forEach(r => { const k = getKey(r.date); if (k) purchasesByKey[k] += (r.totalAmount || 0); });
+
+        const rows = sortedKeys.map(k => {
+            const label = isQuarterly ? `${k.split('-Q')[0]}년 ${k.split('-Q')[1]}분기` : `${k.split('-')[0]}년 ${parseInt(k.split('-')[1], 10)}월`;
+            const sales = salesByKey[k] || 0;
+            const card = cardByKey[k] || 0;
+            const totalSales = sales + card;
+            const purchases = purchasesByKey[k] || 0;
+            const profit = totalSales - purchases;
+            const ratio = totalSales !== 0 ? (profit / totalSales) : 0;
+            return { label, sales, card, totalSales, purchases, profit, ratio };
+        }).reverse();
+
+        const aoa = [['구분', '세금계산서 매출', '카드매출', '총 판매 매출액 (A)', '매입 원가 (B)', '영업 이익 (A - B)', '이익률']];
+        rows.forEach(d => {
+            aoa.push([d.label, d.sales, d.card, d.totalSales, d.purchases, d.profit, d.ratio]);
+        });
+
+        const totSales = rows.reduce((s, d) => s + d.sales, 0);
+        const totCard = rows.reduce((s, d) => s + d.card, 0);
+        const totCombined = totSales + totCard;
+        const totPurchases = rows.reduce((s, d) => s + d.purchases, 0);
+        const totProfit = totCombined - totPurchases;
+        const totRatio = totCombined !== 0 ? (totProfit / totCombined) : 0;
+        aoa.push(['전체 합계', totSales, totCard, totCombined, totPurchases, totProfit, totRatio]);
+
+        return createExcelSheet(aoa, [6]);
+    }
+
+    function buildOperatingProfitSheet() {
+        const months = new Set();
+        state.salesData.forEach(r => { const m = getMonth(r.date); if (m) months.add(m); });
+        state.cardSalesData.forEach(r => { const m = getMonth(r.date); if (m) months.add(m); });
+        state.purchaseData.forEach(r => { const m = getMonth(r.date); if (m) months.add(m); });
+        (state.fixedLaborData || []).forEach(r => {
+            if (r.month) {
+                const match = r.month.match(/(\d+)년\s+(\d+)월/);
+                if (match) months.add(`${match[1]}-${String(match[2]).padStart(2, '0')}`);
+                else if (r.month.includes('-')) months.add(r.month);
+            }
+        });
+        (state.fixedOfficeData || []).forEach(r => { if (r.month) months.add(r.month); });
+        (state.fixedVendorData || []).forEach(r => { if (r.month) months.add(r.month); });
+        const sortedMonths = [...months].sort();
+
+        let monthly = sortedMonths.map(m => {
+            let salesSupply = 0;
+            state.salesData.forEach(r => { if (getMonth(r.date) === m) salesSupply += (r.supplyAmount || 0); });
+            let cardSupply = 0;
+            state.cardSalesData.forEach(r => {
+                if (getMonth(r.date) === m) {
+                    const tax = Math.round((r.totalAmount || 0) / 11);
+                    cardSupply += ((r.totalAmount || 0) - tax);
+                }
+            });
+            const totalSales = salesSupply + cardSupply;
+            let purchaseSupply = 0;
+            state.purchaseData.forEach(r => { if (getMonth(r.date) === m) purchaseSupply += (r.supplyAmount || 0); });
+
+            const grossProfit = totalSales - purchaseSupply;
+            const fixed = getMonthlyFixedExpenses(m);
+            const netProfit = grossProfit - fixed.total;
+            const profitRate = totalSales !== 0 ? (netProfit / totalSales) : 0;
+            const mParts = m.split('-');
+            const label = `${m} (${parseInt(mParts[1], 10)}월)`;
+            return { monthKey: m, label, totalSales, purchaseSupply, grossProfit, labor: fixed.labor, office: fixed.office, vendor: fixed.vendor, fixedTotal: fixed.total, netProfit, profitRate };
+        });
+
+        if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
+            monthly = monthly.filter(d => d.monthKey === state.selectedSubPeriod);
+        } else if (state.currentPeriod === 'quarterly' && state.selectedSubPeriod) {
+            monthly = monthly.filter(d => {
+                const parts = d.monthKey.split('-');
+                const q = Math.ceil(parseInt(parts[1], 10) / 3);
+                return `${parts[0]}-Q${q}` === state.selectedSubPeriod;
+            });
+        }
+
+        const aoa = [['구분', '총매출 (A)', '매입원가 (B)', '매출이익 (A-B)', '인건비', '사무실고정비', '거래처고정비', '고정지출 (C)', '영업순이익 (A-B-C)', '순이익률', '상태']];
+        [...monthly].reverse().forEach(d => {
+            aoa.push([d.label, d.totalSales, d.purchaseSupply, d.grossProfit, d.labor, d.office, d.vendor, d.fixedTotal, d.netProfit, d.profitRate, d.netProfit >= 0 ? '흑자' : '적자']);
+        });
+
+        const gSales = monthly.reduce((s, d) => s + d.totalSales, 0);
+        const gPurchases = monthly.reduce((s, d) => s + d.purchaseSupply, 0);
+        const gGross = gSales - gPurchases;
+        const gLabor = monthly.reduce((s, d) => s + d.labor, 0);
+        const gOffice = monthly.reduce((s, d) => s + d.office, 0);
+        const gVendor = monthly.reduce((s, d) => s + d.vendor, 0);
+        const gFixed = gLabor + gOffice + gVendor;
+        const gNet = gGross - gFixed;
+        const gRate = gSales !== 0 ? (gNet / gSales) : 0;
+        aoa.push(['선택 기간 합계', gSales, gPurchases, gGross, gLabor, gOffice, gVendor, gFixed, gNet, gRate, gNet >= 0 ? '총 흑자' : '총 적자']);
+
+        return createExcelSheet(aoa, [9]);
+    }
+
+    function buildSalesSheet(ignoreSearch = false) {
+        const data = getFilteredData(state.salesData);
+        const searchTerm = ignoreSearch ? '' : ((document.getElementById('sales-search') || {}).value || '').trim().toLowerCase();
+        const filtered = searchTerm
+            ? data.filter(r =>
+                (r.buyerName && r.buyerName.toLowerCase().includes(searchTerm)) ||
+                (r.itemName && r.itemName.toLowerCase().includes(searchTerm)))
+            : data;
+
+        const aoa = [['작성일자', '거래처(공급받는자)', '품목명', '합계금액', '공급가액', '세액', '분류']];
+        let totAmt = 0, totSup = 0, totTax = 0;
+        filtered.forEach(r => {
+            totAmt += (r.totalAmount || 0);
+            totSup += (r.supplyAmount || 0);
+            totTax += (r.taxAmount || 0);
+            aoa.push([r.date || '', r.buyerName || '', r.itemName || '', r.totalAmount || 0, r.supplyAmount || 0, r.taxAmount || 0, r.classification || '일반']);
+        });
+        aoa.push([`합계 (${filtered.length}건)`, '', '', totAmt, totSup, totTax, '']);
+        return createExcelSheet(aoa);
+    }
+
+    function buildCardSalesSheet() {
+        const data = getFilteredData(state.cardSalesData);
+        const aoa = [['거래일자', '거래합계', '거래건수', '승인소계', '승인건수', '취소소계', '취소건수']];
+        let totAmt = 0, totCnt = 0, appAmt = 0, appCnt = 0, canAmt = 0, canCnt = 0;
+        data.forEach(r => {
+            totAmt += (r.totalAmount || 0);
+            totCnt += (r.totalCount || 0);
+            appAmt += (r.approvedAmount || 0);
+            appCnt += (r.approvedCount || 0);
+            canAmt += (r.cancelledAmount || 0);
+            canCnt += (r.cancelledCount || 0);
+            aoa.push([r.date || '', r.totalAmount || 0, r.totalCount || 0, r.approvedAmount || 0, r.approvedCount || 0, r.cancelledAmount || 0, r.cancelledCount || 0]);
+        });
+        aoa.push([`합계 (${data.length}일)`, totAmt, totCnt, appAmt, appCnt, canAmt, canCnt]);
+        return createExcelSheet(aoa);
+    }
+
+    function buildPurchasesSheet(ignoreSearch = false) {
+        const data = getFilteredData(state.purchaseData);
+        const searchTerm = ignoreSearch ? '' : ((document.getElementById('purchases-search') || {}).value || '').trim().toLowerCase();
+        const filtered = searchTerm
+            ? data.filter(r =>
+                (r.supplierName && r.supplierName.toLowerCase().includes(searchTerm)) ||
+                (r.itemName && r.itemName.toLowerCase().includes(searchTerm)))
+            : data;
+
+        const aoa = [['작성일자', '거래처(공급자)', '품목명', '합계금액', '공급가액', '세액', '분류']];
+        let totAmt = 0, totSup = 0, totTax = 0;
+        filtered.forEach(r => {
+            totAmt += (r.totalAmount || 0);
+            totSup += (r.supplyAmount || 0);
+            totTax += (r.taxAmount || 0);
+            aoa.push([r.date || '', r.supplierName || '', r.itemName || '', r.totalAmount || 0, r.supplyAmount || 0, r.taxAmount || 0, r.classification || '일반']);
+        });
+        aoa.push([`합계 (${filtered.length}건)`, '', '', totAmt, totSup, totTax, '']);
+        return createExcelSheet(aoa);
+    }
+
+    function getFilteredVatCardList() {
+        if (state.currentPeriod === 'all') return state.vatCardData || [];
+        return (state.vatCardData || []).filter(row => {
+            if (state.currentPeriod === 'monthly') return row.month === state.selectedSubPeriod;
+            if (state.currentPeriod === 'quarterly') {
+                const monthNum = parseInt(row.month.substring(5, 7), 10);
+                const q = Math.ceil(monthNum / 3);
+                return `${row.month.substring(0, 4)}-Q${q}` === state.selectedSubPeriod;
+            }
+            return true;
+        });
+    }
+
+    function buildVatCardSheet() {
+        const active = getFilteredVatCardList();
+        const aoa = [['거래년월', '공제대상 건수', '공제대상 공급가액', '공제대상 세액', '공제대상 합계', '전체 건수', '전체 공급가액', '전체 세액', '전체 합계']];
+        let dCnt = 0, dSup = 0, dTax = 0, dTot = 0;
+        let tCnt = 0, tSup = 0, tTax = 0, tTot = 0;
+        active.forEach(r => {
+            const dedTot = (r.dedSupply || 0) + (r.dedTax || 0);
+            const totTot = (r.totSupply || 0) + (r.totTax || 0);
+            dCnt += (r.dedCount || 0); dSup += (r.dedSupply || 0); dTax += (r.dedTax || 0); dTot += dedTot;
+            tCnt += (r.totCount || 0); tSup += (r.totSupply || 0); tTax += (r.totTax || 0); tTot += totTot;
+            aoa.push([r.month || '', r.dedCount || 0, r.dedSupply || 0, r.dedTax || 0, dedTot, r.totCount || 0, r.totSupply || 0, r.totTax || 0, totTot]);
+        });
+        aoa.push(['합계', dCnt, dSup, dTax, dTot, tCnt, tSup, tTax, tTot]);
+        return createExcelSheet(aoa);
+    }
+
+    function buildVatSummarySheet() {
+        const filteredSales = getFilteredData(state.salesData);
+        const filteredPurchases = getFilteredData(state.purchaseData);
+        const filteredCardSales = getFilteredData(state.cardSalesData);
+        const activeVatCard = getFilteredVatCardList();
+
+        const salesTax = filteredSales.reduce((s, d) => s + (d.taxAmount || 0), 0);
+        const cardTotal = filteredCardSales.reduce((s, d) => s + (d.totalAmount || 0), 0);
+        const cardTax = Math.round(cardTotal / 11);
+        const outputVat = salesTax + cardTax;
+
+        const purchaseTax = filteredPurchases.reduce((s, d) => s + (d.taxAmount || 0), 0);
+        const cardPurchaseTax = activeVatCard.reduce((s, r) => s + (r.totTax || 0), 0);
+        const inputVat = purchaseTax + cardPurchaseTax;
+        const netVat = outputVat - inputVat;
+
+        const aoa = [
+            ['구분', '금액', '비고'],
+            ['매출세액 - 세금계산서', salesTax, ''],
+            ['매출세액 - 카드매출', cardTax, ''],
+            ['매출세액 합계', outputVat, '세금계산서 + 카드매출'],
+            ['매입세액 - 세금계산서', purchaseTax, ''],
+            ['매입세액 - 사업용신용카드', cardPurchaseTax, ''],
+            ['매입세액 합계', inputVat, '세금계산서 + 신용카드'],
+            ['예상 납부(환급)세액', netVat, netVat <= 0 ? '환급 예정 (매입세액 초과)' : '납부 필요 (매출세액 초과)']
+        ];
+        return createExcelSheet(aoa);
+    }
+
+    function buildFixedLaborSheet(ignorePersonFilter = false) {
+        const filteredLabor = getFilteredFixedData(state.fixedLaborData, true);
+        const selectedPerson = ignorePersonFilter ? 'ALL' : (state.selectedLaborPerson || 'ALL');
+        const aoa = [['년/월', '구분(성명)', '직급', '급여', '4대보험', '법인카드', '개인 합계', '월 합계']];
+        let totSal = 0, totIns = 0, totCard = 0, grandTot = 0;
+
+        filteredLabor.forEach(monthData => {
+            const items = selectedPerson === 'ALL'
+                ? (monthData.items || [])
+                : (monthData.items || []).filter(i => i.name === selectedPerson);
+            const monthTotal = items.reduce((s, i) => s + (i.salary || 0) + (i.ins || 0) + (i.card || 0), 0);
+            items.forEach((item, idx) => {
+                const itemTotal = (item.salary || 0) + (item.ins || 0) + (item.card || 0);
+                totSal += (item.salary || 0);
+                totIns += (item.ins || 0);
+                totCard += (item.card || 0);
+                grandTot += itemTotal;
+                aoa.push([monthData.month || '', item.name || '', item.role || '', item.salary || 0, item.ins || 0, item.card || 0, itemTotal, idx === 0 ? monthTotal : '']);
+            });
+        });
+        aoa.push([selectedPerson === 'ALL' ? '전체 직원 총합계' : `[${selectedPerson}] 총합계`, '', '', totSal, totIns, totCard, grandTot, grandTot]);
+        return createExcelSheet(aoa);
+    }
+
+    function buildFixedOfficeSheet() {
+        const cols = state.fixedOfficeColumns || [];
+        const filtered = getFilteredFixedData(state.fixedOfficeData, false);
+        const header = ['년월', ...cols.map(c => c.label), '월 합계'];
+        const aoa = [header];
+        const colTotals = {};
+        cols.forEach(c => { colTotals[c.id] = 0; });
+        let grandTotal = 0;
+
+        filtered.forEach(row => {
+            let rowTotal = 0;
+            const line = [row.month || ''];
+            cols.forEach(c => {
+                const val = row[c.id] || 0;
+                rowTotal += val;
+                colTotals[c.id] += val;
+                line.push(val);
+            });
+            grandTotal += rowTotal;
+            line.push(rowTotal);
+            aoa.push(line);
+        });
+        aoa.push(['총합계', ...cols.map(c => colTotals[c.id]), grandTotal]);
+        return createExcelSheet(aoa);
+    }
+
+    function buildFixedVendorSheet() {
+        const cols = state.fixedVendorColumns || [];
+        const filtered = getFilteredFixedData(state.fixedVendorData, false);
+        const header = ['년월', ...cols.map(c => c.label), '월 합계'];
+        const aoa = [header];
+        const colTotals = {};
+        cols.forEach(c => { colTotals[c.id] = 0; });
+        let grandTotal = 0;
+
+        filtered.forEach(row => {
+            let rowTotal = 0;
+            const line = [row.month || ''];
+            cols.forEach(c => {
+                const val = row[c.id] || 0;
+                rowTotal += val;
+                colTotals[c.id] += val;
+                line.push(val);
+            });
+            grandTotal += rowTotal;
+            line.push(rowTotal);
+            aoa.push(line);
+        });
+        aoa.push(['총합계', ...cols.map(c => colTotals[c.id]), grandTotal]);
+        return createExcelSheet(aoa);
+    }
+
+    function buildExtInvStockSheet() {
+        const categories = [
+            { id: 'EXT10096K', code: 'EXT10096K', name: 'ExT 100 ul Kit (96 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
+            { id: 'EXT1096K', code: 'EXT1096K', name: 'ExT 10 ul Kit (96 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
+            { id: 'EXT1000S', code: 'EXT1000S', name: 'ExT Starter Pack (192 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
+            { id: 'EXT1000', code: 'EXT1000', name: 'ExTransfection System', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
+            { id: 'EXT10025K', code: 'EXT10025K', name: 'ExT 100 ul Kit (25 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
+            { id: 'EXT1025K', code: 'EXT1025K', name: 'ExT 10 ul Kit (25 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
+            { id: 'EXT1000S(Demo)', code: 'EXT1000S(Demo)', name: 'ExT Starter Pack (Demo)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
+            { id: 'EXT50T', code: 'EXT50T', name: 'ExTransfection Tube', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 }
+        ];
+
+        (state.extInvPurchaseData || []).forEach(p => {
+            const normCode = normalizeExtInvCode(p.code);
+            let cat = categories.find(c => c.id === normCode);
+            if (!cat && normCode) {
+                cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
+                categories.push(cat);
+            }
+            if (cat) { cat.initQty += (p.qty || 0); cat.initAmount += (p.totalAmount || 0); }
+        });
+
+        (state.extInvAddPurchaseData || []).forEach(p => {
+            const normCode = normalizeExtInvCode(p.code);
+            let cat = categories.find(c => c.id === normCode);
+            if (!cat && normCode) {
+                cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
+                categories.push(cat);
+            }
+            if (cat) { cat.addQty += (p.qty || 0); cat.addAmount += (p.totalAmount || 0); }
+        });
+
+        getFilteredExtInvSalesData().forEach(s => {
+            const normCode = normalizeExtInvCode(s.code);
+            const cat = categories.find(c => c.id === normCode);
+            if (cat) { cat.soldQty += (s.qty || 0); cat.soldAmount += (s.totalAmount || 0); }
+        });
+
+        const displayList = categories.filter(c => c.initQty > 0 || c.soldQty > 0 || c.addQty > 0);
+        const aoa = [['품목명', '품목코드', '목표수량', '추가매입수량', '목표금액', '판매수량', '달성률', '판매금액', '잔여수량', '상태']];
+        let sInitQty = 0, sAddQty = 0, sInitAmt = 0, sSoldQty = 0, sSoldAmt = 0, sStockQty = 0;
+
+        displayList.forEach(c => {
+            const stockQty = Math.max((c.initQty + (c.addQty || 0)) - c.soldQty, 0);
+            const soldRate = c.initQty > 0 ? (c.soldQty / c.initQty) : 0;
+            const status = stockQty <= 0 ? '품절' : (stockQty <= 5 ? '재고 부족' : '보유중');
+            sInitQty += c.initQty; sAddQty += (c.addQty || 0); sInitAmt += c.initAmount;
+            sSoldQty += c.soldQty; sSoldAmt += c.soldAmount; sStockQty += stockQty;
+            aoa.push([c.name, c.code, c.initQty, c.addQty || 0, c.initAmount, c.soldQty, soldRate, c.soldAmount, stockQty, status]);
+        });
+        aoa.push(['합계', '', sInitQty, sAddQty, sInitAmt, sSoldQty, sInitQty > 0 ? (sSoldQty / sInitQty) : 0, sSoldAmt, sStockQty, '']);
+        return createExcelSheet(aoa, [6]);
+    }
+
+    function buildExtInvAddPurchaseSheet() {
+        const data = state.extInvAddPurchaseData || [];
+        const aoa = [['일자-No.', '품목코드', '품목명(규격)', '수량', '단가', '공급가액', '부가세', '합계']];
+        let totQty = 0, totSup = 0, totTax = 0, totAmt = 0;
+        data.forEach(r => {
+            totQty += (r.qty || 0);
+            totSup += (r.supplyAmount || 0);
+            totTax += (r.taxAmount || 0);
+            totAmt += (r.totalAmount || 0);
+            aoa.push([(r.dateNo || '').split(' ')[0], r.code || '', r.name || '', r.qty || 0, r.unitPrice || 0, r.supplyAmount || 0, r.taxAmount || 0, r.totalAmount || 0]);
+        });
+        aoa.push([`합계 (${data.length}건)`, '', '', totQty, '', totSup, totTax, totAmt]);
+        return createExcelSheet(aoa);
+    }
+
+    function buildExtInvSalesSheet(ignoreSearch = false) {
+        const data = getFilteredExtInvSalesData();
+        const searchTerm = ignoreSearch ? '' : ((document.getElementById('ext-inv-sales-search') || {}).value || '').trim().toLowerCase();
+        const filtered = searchTerm
+            ? data.filter(r =>
+                (r.buyer && r.buyer.toLowerCase().includes(searchTerm)) ||
+                (r.name && r.name.toLowerCase().includes(searchTerm)) ||
+                (r.code && r.code.toLowerCase().includes(searchTerm)))
+            : data;
+
+        const aoa = [['일자', '거래처명', '품목코드', '품목명', '수량', '합계금액', '공급가액', '세액']];
+        let totQty = 0, totAmt = 0, totSup = 0, totTax = 0;
+        filtered.forEach(r => {
+            totQty += (r.qty || 0); totAmt += (r.totalAmount || 0); totSup += (r.supplyAmount || 0); totTax += (r.taxAmount || 0);
+            aoa.push([(r.dateNo || '').split(' ')[0], r.buyer || '', r.code || '', r.name || '', r.qty || 0, r.totalAmount || 0, r.supplyAmount || 0, r.taxAmount || 0]);
+        });
+        aoa.push([`합계 (${filtered.length}건)`, '', '', '', totQty, totAmt, totSup, totTax]);
+        return createExcelSheet(aoa);
+    }
+
+    function buildNgsAvgCostMap(skuSummary) {
+        const map = new Map();
+        skuSummary.forEach(item => {
+            map.set(item.code, { supply: item.avgBuySupply, total: item.avgBuyTotal });
+        });
+        return map;
+    }
+
+    function buildNgsReportSheet() {
+        const skuSummary = getNgsInventorySummaryByCode();
+        const avgCostMap = buildNgsAvgCostMap(skuSummary);
+        const rows = buildNgsPeriodRows(avgCostMap);
+        const isTotal = state.ngsReportBasis === 'total';
+        const basisLabel = isTotal ? '합계(VAT포함)' : '공급가액';
+
+        const aoa = [[`기간 (${basisLabel})`, '매입 건수', '매입 수량', '매입액 (A)', '판매 건수', '판매 수량', '판매 매출액 (B)', '추정 판매원가 (C)', '매출총이익 (B-C)', '마진율', '기간 수지 (B-A)']];
+        [...rows].reverse().forEach(r => {
+            aoa.push([r.label, r.buyCount, r.buyQty, r.buyAmt, r.soldCount, r.soldQty, r.soldAmt, r.estCogs, r.grossProfit, r.soldAmt > 0 ? (r.marginRate / 100) : 0, r.cashDiff]);
+        });
+
+        const tBuyCnt = rows.reduce((s, r) => s + r.buyCount, 0);
+        const tBuyQty = rows.reduce((s, r) => s + r.buyQty, 0);
+        const tBuyAmt = rows.reduce((s, r) => s + r.buyAmt, 0);
+        const tSoldCnt = rows.reduce((s, r) => s + r.soldCount, 0);
+        const tSoldQty = rows.reduce((s, r) => s + r.soldQty, 0);
+        const tSoldAmt = rows.reduce((s, r) => s + r.soldAmt, 0);
+        const tEstCogs = rows.reduce((s, r) => s + r.estCogs, 0);
+        const tGp = tSoldAmt - tEstCogs;
+        const tMargin = tSoldAmt > 0 ? (tGp / tSoldAmt) : 0;
+        const tCash = tSoldAmt - tBuyAmt;
+        aoa.push([`합계 (${rows.length}개 기간)`, tBuyCnt, tBuyQty, tBuyAmt, tSoldCnt, tSoldQty, tSoldAmt, tEstCogs, tGp, tMargin, tCash]);
+        return createExcelSheet(aoa, [9]);
+    }
+
+    function buildNgsStockSheet(ignoreFilter = false) {
+        const skuSummary = getNgsInventorySummaryByCode();
+        const isTotal = state.ngsReportBasis === 'total';
+        const statusFilter = ignoreFilter ? 'all' : (state.ngsStockStatusFilter || 'all');
+        const q = ignoreFilter ? '' : ((document.getElementById('ngs-inv-stock-search') || {}).value || '').trim().toLowerCase();
+
+        const filtered = skuSummary.filter(item => {
+            if (statusFilter === 'in-stock' && item.stockQty <= 5) return false;
+            if (statusFilter === 'low' && !(item.stockQty > 0 && item.stockQty <= 5)) return false;
+            if (statusFilter === 'out' && item.stockQty > 0) return false;
+            if (q) {
+                return (item.code && item.code.toLowerCase().includes(q)) ||
+                       (item.name && item.name.toLowerCase().includes(q));
+            }
+            return true;
+        });
+
+        const aoa = [['품목코드', '품목명(규격)', '매입수량', '평균매입단가', '매입금액', '판매수량', '판매율', '평균판매단가', '판매금액', '잔여수량', '재고평가액', '상태']];
+        let sBuyQty = 0, sBuyAmt = 0, sSoldQty = 0, sSoldAmt = 0, sStockQty = 0, sStockVal = 0;
+
+        filtered.forEach(c => {
+            const buyAmt = isTotal ? c.buyTotal : c.buySupply;
+            const avgBuy = Math.round(isTotal ? c.avgBuyTotal : c.avgBuySupply);
+            const soldAmt = isTotal ? c.soldTotal : c.soldSupply;
+            const avgSold = Math.round(isTotal ? c.avgSoldTotal : c.avgSoldSupply);
+            const stockVal = isTotal ? c.stockValueTotal : c.stockValueSupply;
+            const status = c.stockQty < 0 ? '매입확인필요' : (c.stockQty === 0 ? '품절' : (c.stockQty <= 5 ? '재고 부족' : '보유중'));
+            const soldRate = c.buyQty > 0 ? (c.soldRate / 100) : 0;
+
+            sBuyQty += c.buyQty; sBuyAmt += buyAmt; sSoldQty += c.soldQty;
+            sSoldAmt += soldAmt; sStockQty += c.stockQty; sStockVal += stockVal;
+            aoa.push([c.code, c.name, c.buyQty, avgBuy, buyAmt, c.soldQty, soldRate, avgSold, soldAmt, c.stockQty, stockVal, status]);
+        });
+        aoa.push([`합계 (${filtered.length}종)`, '', sBuyQty, '', sBuyAmt, sSoldQty, sBuyQty > 0 ? (sSoldQty / sBuyQty) : 0, '', sSoldAmt, sStockQty, sStockVal, '']);
+        return createExcelSheet(aoa, [6]);
+    }
+
+    function buildNgsSalesSheet(ignoreSearch = false) {
+        const data = getNgsFilteredRecords(state.ngsInvSalesData, true);
+        const q = ignoreSearch ? '' : ((document.getElementById('ngs-inv-sales-search') || {}).value || '').trim().toLowerCase();
+        const filtered = (q
+            ? data.filter(r =>
+                (r.buyer && r.buyer.toLowerCase().includes(q)) ||
+                (r.code && r.code.toLowerCase().includes(q)) ||
+                (r.name && r.name.toLowerCase().includes(q)) ||
+                (r.dateNo && r.dateNo.toLowerCase().includes(q)))
+            : [...data]
+        ).sort(compareNgsDateDesc);
+
+        const aoa = [['일자-No.', '거래처명', '품목코드', '품목명(규격)', '수량', '단가', '공급가액', '부가세', '합계']];
+        let tQty = 0, tSup = 0, tTax = 0, tAmt = 0;
+        filtered.forEach(r => {
+            tQty += (r.qty || 0); tSup += (r.supplyAmount || 0); tTax += (r.taxAmount || 0); tAmt += (r.totalAmount || 0);
+            aoa.push([r.dateNo || '', r.buyer || '', r.code || '', r.name || '', r.qty || 0, r.unitPrice || 0, r.supplyAmount || 0, r.taxAmount || 0, r.totalAmount || 0]);
+        });
+        aoa.push([`합계 (${filtered.length}건)`, '', '', '', tQty, '', tSup, tTax, tAmt]);
+        return createExcelSheet(aoa);
+    }
+
+    function buildNgsPurchaseSheet(ignoreSearch = false) {
+        const data = getNgsFilteredRecords(state.ngsInvPurchaseData, true);
+        const q = ignoreSearch ? '' : ((document.getElementById('ngs-inv-purchase-search') || {}).value || '').trim().toLowerCase();
+        const filtered = (q
+            ? data.filter(r =>
+                (r.supplier && r.supplier.toLowerCase().includes(q)) ||
+                (r.client && r.client.toLowerCase().includes(q)) ||
+                (r.spec && r.spec.toLowerCase().includes(q)) ||
+                (r.code && r.code.toLowerCase().includes(q)) ||
+                (r.name && r.name.toLowerCase().includes(q)) ||
+                (r.dateNo && r.dateNo.toLowerCase().includes(q)))
+            : [...data]
+        ).sort(compareNgsDateDesc);
+
+        const aoa = [['일자-No.', '구매처명', '납품처', '사양', '품목코드', '품목명(규격)', '수량', '단가', '공급가액', '부가세', '합계']];
+        let tQty = 0, tSup = 0, tTax = 0, tAmt = 0;
+        filtered.forEach(r => {
+            tQty += (r.qty || 0); tSup += (r.supplyAmount || 0); tTax += (r.taxAmount || 0); tAmt += (r.totalAmount || 0);
+            aoa.push([r.dateNo || '', r.supplier || '', r.client || '', r.spec || '', r.code || '', r.name || '', r.qty || 0, r.unitPrice || 0, r.supplyAmount || 0, r.taxAmount || 0, r.totalAmount || 0]);
+        });
+        aoa.push([`합계 (${filtered.length}건)`, '', '', '', '', '', tQty, '', tSup, tTax, tAmt]);
+        return createExcelSheet(aoa);
+    }
+
+    window.exportExcel = function(type) {
+        if (typeof XLSX === 'undefined') {
+            alert('엑셀 라이브러리(SheetJS)가 아직 로드되지 않았습니다. 네트워크 연결을 확인 후 새로고침해 주세요.');
+            return;
+        }
+
+        try {
+            const wb = XLSX.utils.book_new();
+            const stamp = getExportDateStamp();
+            let filename = `NGS결산_${stamp}.xlsx`;
+            let toastMsg = '📥 엑셀 파일이 다운로드되었습니다.';
+
+            switch (type) {
+                case 'dashboard-summary':
+                    XLSX.utils.book_append_sheet(wb, buildDashboardSummarySheet(), '종합현황_손익요약');
+                    filename = `NGS결산_종합현황_${stamp}.xlsx`;
+                    toastMsg = '📥 종합 현황 손익 요약표가 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'operating-profit':
+                    XLSX.utils.book_append_sheet(wb, buildOperatingProfitSheet(), '월별_영업순이익');
+                    filename = `NGS결산_영업순이익_${stamp}.xlsx`;
+                    toastMsg = '📥 월별 영업순이익 정산표가 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'sales':
+                    XLSX.utils.book_append_sheet(wb, buildSalesSheet(false), '매출_세부내역');
+                    filename = `NGS결산_매출내역_${stamp}.xlsx`;
+                    toastMsg = '📥 매출 세부내역이 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'card-sales':
+                    XLSX.utils.book_append_sheet(wb, buildCardSalesSheet(), '카드매출_세부내역');
+                    filename = `NGS결산_카드매출_${stamp}.xlsx`;
+                    toastMsg = '📥 카드매출 세부내역이 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'purchases':
+                    XLSX.utils.book_append_sheet(wb, buildPurchasesSheet(false), '매입_세부내역');
+                    filename = `NGS결산_매입내역_${stamp}.xlsx`;
+                    toastMsg = '📥 매입 세부내역이 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'vat':
+                    XLSX.utils.book_append_sheet(wb, buildVatCardSheet(), '신용카드_매입누계');
+                    XLSX.utils.book_append_sheet(wb, buildVatSummarySheet(), '부가세_요약');
+                    filename = `NGS결산_부가세신고_${stamp}.xlsx`;
+                    toastMsg = '📥 부가세 신고 자료(신용카드 매입누계 + 요약)가 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'fixed-expenses': {
+                    const isOffice = document.getElementById('btn-fixed-office')?.classList.contains('active');
+                    const isVendor = document.getElementById('btn-fixed-vendor')?.classList.contains('active');
+                    const sheets = [
+                        { key: 'labor', name: '인건비', build: () => buildFixedLaborSheet(false) },
+                        { key: 'office', name: '사무실비용', build: () => buildFixedOfficeSheet() },
+                        { key: 'vendor', name: '고정거래처지출', build: () => buildFixedVendorSheet() }
+                    ];
+                    const activeKey = isOffice ? 'office' : (isVendor ? 'vendor' : 'labor');
+                    sheets.sort((a, b) => (a.key === activeKey ? -1 : (b.key === activeKey ? 1 : 0)));
+                    sheets.forEach(s => XLSX.utils.book_append_sheet(wb, s.build(), s.name));
+                    filename = `NGS결산_고정지출_${stamp}.xlsx`;
+                    toastMsg = '📥 고정지출 자료(인건비 · 사무실비용 · 고정거래처)가 엑셀로 다운로드되었습니다.';
+                    break;
+                }
+
+                case 'ext-inv-stock':
+                    XLSX.utils.book_append_sheet(wb, buildExtInvStockSheet(), 'EXT_품목별재고현황');
+                    filename = `NGS결산_EXT재고현황_${stamp}.xlsx`;
+                    toastMsg = '📥 EXT 품목별 재고 현황이 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'ext-inv-add-purchase':
+                    XLSX.utils.book_append_sheet(wb, buildExtInvAddPurchaseSheet(), 'EXT_추가매입현황');
+                    filename = `NGS결산_EXT추가매입현황_${stamp}.xlsx`;
+                    toastMsg = '📥 EXT 추가 매입 현황이 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'ext-inv-sales':
+                    XLSX.utils.book_append_sheet(wb, buildExtInvSalesSheet(false), 'EXT_판매현황');
+                    filename = `NGS결산_EXT판매현황_${stamp}.xlsx`;
+                    toastMsg = '📥 EXT 판매현황 리스트가 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'ngs-inv-report':
+                    XLSX.utils.book_append_sheet(wb, buildNgsReportSheet(), 'NGS_결산보고서');
+                    filename = `NGS결산_NGS결산보고서_${stamp}.xlsx`;
+                    toastMsg = '📥 NGS 년·분기·월 결산 보고서가 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'ngs-inv-stock':
+                    XLSX.utils.book_append_sheet(wb, buildNgsStockSheet(false), 'NGS_품목별재고현황');
+                    filename = `NGS결산_NGS재고현황_${stamp}.xlsx`;
+                    toastMsg = '📥 NGS 품목별 재고 현황이 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'ngs-inv-sales':
+                    XLSX.utils.book_append_sheet(wb, buildNgsSalesSheet(false), 'NGS_판매내역');
+                    filename = `NGS결산_NGS판매내역_${stamp}.xlsx`;
+                    toastMsg = '📥 NGS 판매 내역이 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'ngs-inv-purchase':
+                    XLSX.utils.book_append_sheet(wb, buildNgsPurchaseSheet(false), 'NGS_매입내역');
+                    filename = `NGS결산_NGS매입내역_${stamp}.xlsx`;
+                    toastMsg = '📥 NGS 매입 내역이 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'all':
+                default:
+                    XLSX.utils.book_append_sheet(wb, buildDashboardSummarySheet(), '종합현황');
+                    if (state.isVatAuthorized) {
+                        XLSX.utils.book_append_sheet(wb, buildOperatingProfitSheet(), '영업순이익');
+                    }
+                    XLSX.utils.book_append_sheet(wb, buildSalesSheet(true), '매출내역');
+                    XLSX.utils.book_append_sheet(wb, buildCardSalesSheet(), '카드매출');
+                    XLSX.utils.book_append_sheet(wb, buildPurchasesSheet(true), '매입내역');
+                    XLSX.utils.book_append_sheet(wb, buildExtInvStockSheet(), 'EXT_재고현황');
+                    XLSX.utils.book_append_sheet(wb, buildExtInvAddPurchaseSheet(), 'EXT_추가매입');
+                    XLSX.utils.book_append_sheet(wb, buildExtInvSalesSheet(true), 'EXT_판매현황');
+                    XLSX.utils.book_append_sheet(wb, buildNgsReportSheet(), 'NGS_결산보고서');
+                    XLSX.utils.book_append_sheet(wb, buildNgsStockSheet(true), 'NGS_재고현황');
+                    XLSX.utils.book_append_sheet(wb, buildNgsSalesSheet(true), 'NGS_판매내역');
+                    XLSX.utils.book_append_sheet(wb, buildNgsPurchaseSheet(true), 'NGS_매입내역');
+                    if (state.isVatAuthorized) {
+                        XLSX.utils.book_append_sheet(wb, buildVatSummarySheet(), '부가세_요약');
+                        XLSX.utils.book_append_sheet(wb, buildVatCardSheet(), '부가세_신용카드매입');
+                        XLSX.utils.book_append_sheet(wb, buildFixedLaborSheet(true), '고정지출_인건비');
+                        XLSX.utils.book_append_sheet(wb, buildFixedOfficeSheet(), '고정지출_사무실비용');
+                        XLSX.utils.book_append_sheet(wb, buildFixedVendorSheet(), '고정지출_고정거래처');
+                    }
+                    filename = `NGS결산_전체자료_${stamp}.xlsx`;
+                    toastMsg = state.isVatAuthorized
+                        ? '📥 전체 결산 자료(관리자 탭 포함 17개 시트)가 엑셀로 다운로드되었습니다!'
+                        : '📥 전체 결산 자료(11개 시트)가 엑셀로 다운로드되었습니다! (영업순이익·사무운영비는 관리자 인증 후 함께 포함됩니다)';
+                    break;
+            }
+
+            XLSX.writeFile(wb, filename);
+            showToast(toastMsg);
+        } catch (err) {
+            console.error('엑셀 다운로드 오류:', err);
+            alert('엑셀 다운로드 중 오류가 발생했습니다: ' + err.message);
+        }
+    };
+
     // ===== 초기화 =====
     async function init() {
         // 로딩 화면

@@ -750,6 +750,8 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
     border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -762,6 +764,7 @@ body {
 .table-actions {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 10px;
 }
 
@@ -1424,6 +1427,66 @@ tr.total-row td.profit-negative, tr.total-row td.ratio-negative {
 }
 
 .btn-share-link:active {
+    transform: translateY(0);
+}
+
+.btn-excel-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    background: linear-gradient(135deg, #059669, #10b981);
+    color: #ffffff;
+    border: none;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(16, 185, 129, 0.3);
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.btn-excel-all:hover {
+    background: linear-gradient(135deg, #047857, #059669);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.42);
+}
+
+.btn-excel-all:active {
+    transform: translateY(0);
+}
+
+.btn-excel-download {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.82rem;
+    padding: 7px 13px;
+    border-radius: 6px;
+    background: #059669;
+    color: #ffffff;
+    border: none;
+    cursor: pointer;
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+    transition: all 0.18s ease;
+    white-space: nowrap;
+}
+
+.btn-excel-download svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
+.btn-excel-download:hover {
+    background: #047857;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 10px rgba(5, 150, 105, 0.32);
+}
+
+.btn-excel-download:active {
     transform: translateY(0);
 }
 
