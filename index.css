@@ -520,6 +520,28 @@ body {
 .summary-card-sub .positive { color: var(--accent-emerald); }
 .summary-card-sub .negative { color: var(--accent-rose); }
 
+.summary-card-breakdown {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--border-subtle);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 6px;
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    line-height: 1.4;
+}
+
+.summary-card-breakdown strong {
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.summary-card-breakdown .breakdown-sep {
+    color: var(--text-tertiary);
+}
+
 /* ===== Profit Trend Dashboard ===== */
 .profit-trend-card {
     background: var(--bg-card);

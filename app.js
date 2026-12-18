@@ -2830,16 +2830,23 @@
         const totalPurchaseSupply = purchases.reduce((s, r) => s + r.supplyAmount, 0);
         const totalPurchaseTax = purchases.reduce((s, r) => s + r.taxAmount, 0);
         
-        const profit = (totalSupply + cardSalesSupply) - totalPurchaseSupply;
-        const profitRate = (totalSupply + cardSalesSupply) !== 0 ? ((profit / (totalSupply + cardSalesSupply)) * 100).toFixed(1) : '0.0';
+        const combinedSales = totalSales + totalCardSales;
+        const combinedSupply = totalSupply + cardSalesSupply;
+        const combinedSalesTax = totalSalesTax + cardSalesTax;
+        const combinedSalesCount = sales.length + totalCardCount;
+
+        const profit = combinedSupply - totalPurchaseSupply;
+        const profitRate = combinedSupply !== 0 ? ((profit / combinedSupply) * 100).toFixed(1) : '0.0';
 
         const html = [
-            createSummaryCard('indigo', ICONS.sales, '매출 합계',
-                formatCurrency(totalSales),
-                `공급가액: ${formatCurrency(totalSupply)} · 부가세: ${formatCurrency(totalSalesTax)} · ${sales.length}건`),
-            createSummaryCard('blue', ICONS.card, '카드매출 합계',
-                formatCurrency(totalCardSales),
-                `공급가액: ${formatCurrency(cardSalesSupply)} · 부가세: ${formatCurrency(cardSalesTax)} · ${totalCardCount}건`),
+            createSummaryCard('indigo', ICONS.sales, '총 매출 합계',
+                formatCurrency(combinedSales),
+                `<div>공급가액: ${formatCurrency(combinedSupply)} · 부가세: ${formatCurrency(combinedSalesTax)} · ${combinedSalesCount}건</div>
+                <div class="summary-card-breakdown">
+                    <span>매출: <strong>${formatCurrency(totalSales)}</strong> (${sales.length}건)</span>
+                    <span class="breakdown-sep">·</span>
+                    <span>카드매출: <strong>${formatCurrency(totalCardSales)}</strong> (${totalCardCount}건)</span>
+                </div>`),
             createSummaryCard('rose', ICONS.purchase, '매입 합계',
                 formatCurrency(totalPurchases),
                 `공급가액: ${formatCurrency(totalPurchaseSupply)} · 부가세: ${formatCurrency(totalPurchaseTax)} · ${purchases.length}건`),
