@@ -19,6 +19,8 @@
         extInvPurchaseData: [],
         extInvSalesData: [],
         extInvAddPurchaseData: [],
+        extInvStockTab: 'all',          // 'all' | 'pre2026' | 'separate' | 'pre2027'
+        extInvPurchaseFilter: 'all',    // 'all' | 'pre2026' | 'pre2027' | 'separate'
         ngsInvPurchaseData: [],
         ngsInvSalesData: [],
         ngsReportGranularity: 'yearly',  // 'yearly' | 'quarterly' | 'monthly'
@@ -4470,8 +4472,10 @@
     function normalizeExtInvCode(code) {
         if (!code) return '';
         let c = code.replace(/[\s\r\n]+/g, '').toUpperCase();
-        // Remove suffixes like (할증), (지역), (보상) to normalize
-        c = c.replace(/\(할증\)/g, '').replace(/\(지역\)/g, '').replace(/\(보상\)/g, '');
+        // 보상판매 장비는 단가(400만원)가 달라 별도 품목으로 유지
+        if (c === 'EXT1000S(보상)' || c === 'EXT-1000S(보상)') return 'EXT1000S(보상)';
+        // Remove suffixes like (할증), (지역) to normalize
+        c = c.replace(/\(할증\)/g, '').replace(/\(지역\)/g, '');
         // Normalize dashes: EXT-10096K → EXT10096K
         c = c.replace(/^EXT-/, 'EXT');
         if (c === 'EXT1001S' || c === 'EXT1000S') return 'EXT1000S';
@@ -4479,186 +4483,451 @@
         return c;
     }
 
-    function renderExtInventoryView() {
-        // Categories from purchase data
-        const categories = [
-            { id: 'EXT10096K', code: 'EXT10096K', name: 'ExT 100 ul Kit (96 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT1096K', code: 'EXT1096K', name: 'ExT 10 ul Kit (96 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT1000S', code: 'EXT1000S', name: 'ExT Starter Pack (192 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT1000', code: 'EXT1000', name: 'ExTransfection System', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT10025K', code: 'EXT10025K', name: 'ExT 100 ul Kit (25 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT1025K', code: 'EXT1025K', name: 'ExT 10 ul Kit (25 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT1000S(Demo)', code: 'EXT1000S(Demo)', name: 'ExT Starter Pack (Demo)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT50T', code: 'EXT50T', name: 'ExTransfection Tube', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 }
+    function classifyExtPurchaseGroup(row) {
+        const spec = (row && row.spec ? String(row.spec) : '').trim();
+        const dateNo = (row && row.dateNo ? String(row.dateNo) : '').trim();
+        if (spec.includes('2027')) return 'pre2027';
+        if (spec === '2026년' || dateNo.startsWith('2025/12/30')) return 'pre2026';
+        return 'separate';
+    }
+
+    function computeExtInventoryModel() {
+        const baseCatalog = [
+            { id: 'EXT10096K', code: 'EXT10096K', name: 'ExT 100 ul Kit (96 rxn)' },
+            { id: 'EXT1096K', code: 'EXT1096K', name: 'ExT 10 ul Kit (96 rxn)' },
+            { id: 'EXT1000S', code: 'EXT1000S', name: 'ExT Starter Pack (192 rxn)' },
+            { id: 'EXT1000', code: 'EXT1000', name: 'ExTransfection System' },
+            { id: 'EXT10025K', code: 'EXT10025K', name: 'ExT 100 ul Kit (25 rxn)' },
+            { id: 'EXT1025K', code: 'EXT1025K', name: 'ExT 10 ul Kit (25 rxn)' },
+            { id: 'EXT1000S(Demo)', code: 'EXT1000S(Demo)', name: 'ExT Starter Pack (Demo)' },
+            { id: 'EXT1000S(보상)', code: 'EXT1000S(보상)', name: 'ExT Starter Pack (보상판매)' },
+            { id: 'EXT50T', code: 'EXT50T', name: 'ExTransfection Tube' }
         ];
 
-        // 1. Aggregate purchase data (나노엔텍 선매입 통합 기준 - 중복 합산 방지)
-        const isExtBaseRow = p => ((p.spec || '').trim() === '2026년' || (p.dateNo || '').trim().startsWith('2025/12/30'));
-        const hasUnifiedBaseRows = (state.extInvAddPurchaseData || []).some(isExtBaseRow);
+        const makeBucket = () => ({
+            buyQty: 0,
+            buyPaidQty: 0,
+            buySupply: 0,
+            buyAmount: 0,
+            unitPrice: 0,
+            soldQty: 0,
+            soldAmount: 0,
+            stockQty: 0,
+            stockValue: 0
+        });
 
-        if (hasUnifiedBaseRows) {
-            (state.extInvAddPurchaseData || []).forEach(p => {
-                const normCode = normalizeExtInvCode(p.code);
-                let cat = categories.find(c => c.id === normCode);
-                if (!cat && normCode) {
-                    cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
-                    categories.push(cat);
-                }
-                if (cat) {
-                    if (isExtBaseRow(p)) {
-                        cat.initQty += (p.qty || 0);
-                        cat.initAmount += (p.totalAmount || 0);
-                    } else {
-                        cat.addQty += (p.qty || 0);
-                        cat.addAmount += (p.totalAmount || 0);
+        const categories = baseCatalog.map(item => ({
+            ...item,
+            groups: {
+                pre2026: makeBucket(),
+                separate: makeBucket(),
+                pre2027: makeBucket()
+            }
+        }));
+
+        const ensureCategory = (normCode, rawCode, rawName) => {
+            let cat = categories.find(c => c.id === normCode);
+            if (!cat && normCode) {
+                cat = {
+                    id: normCode,
+                    code: rawCode || normCode,
+                    name: rawName || normCode,
+                    groups: {
+                        pre2026: makeBucket(),
+                        separate: makeBucket(),
+                        pre2027: makeBucket()
                     }
-                }
-            });
-        } else {
-            state.extInvPurchaseData.forEach(p => {
-                const normCode = normalizeExtInvCode(p.code);
-                let cat = categories.find(c => c.id === normCode);
-                if (!cat && normCode) {
-                    cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
-                    categories.push(cat);
-                }
-                if (cat) {
-                    cat.initQty += p.qty;
-                    cat.initAmount += p.totalAmount;
-                }
-            });
+                };
+                categories.push(cat);
+            }
+            return cat;
+        };
 
-            (state.extInvAddPurchaseData || []).forEach(p => {
-                const normCode = normalizeExtInvCode(p.code);
-                let cat = categories.find(c => c.id === normCode);
-                if (!cat && normCode) {
-                    cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
-                    categories.push(cat);
-                }
-                if (cat) {
-                    cat.addQty += (p.qty || 0);
-                    cat.addAmount += (p.totalAmount || 0);
-                }
-            });
-        }
+        // 1. 매입 집계 (나노엔텍 선매입 통합 데이터 우선, 없으면 레거시 fallback)
+        const isExtBaseRow = p => classifyExtPurchaseGroup(p) === 'pre2026';
+        const hasUnifiedBaseRows = (state.extInvAddPurchaseData || []).some(isExtBaseRow);
+        const purchaseRows = hasUnifiedBaseRows
+            ? (state.extInvAddPurchaseData || [])
+            : [
+                ...(state.extInvPurchaseData || []).map(p => ({ ...p, spec: p.spec || '2026년' })),
+                ...(state.extInvAddPurchaseData || [])
+            ];
 
-        // 2. Aggregate sales (actual) data
-        const filteredSales = getFilteredExtInvSalesData();
-        filteredSales.forEach(s => {
-            const normCode = normalizeExtInvCode(s.code);
-            const cat = categories.find(c => c.id === normCode);
-            if (cat) {
-                cat.soldQty += s.qty;
-                cat.soldAmount += s.totalAmount;
+        purchaseRows.forEach(p => {
+            const normCode = normalizeExtInvCode(p.code);
+            const cat = ensureCategory(normCode, p.code, p.name);
+            if (!cat) return;
+            const grpKey = classifyExtPurchaseGroup(p);
+            const b = cat.groups[grpKey];
+            const qty = p.qty || 0;
+            const sup = p.supplyAmount || 0;
+            const tot = p.totalAmount || 0;
+            b.buyQty += qty;
+            b.buySupply += sup;
+            b.buyAmount += tot;
+            if (p.unitPrice > 0 || sup > 0) {
+                b.buyPaidQty += qty;
+                if (!b.unitPrice && p.unitPrice > 0) b.unitPrice = p.unitPrice;
             }
         });
 
-        // 3. Calculate totals
-        const totalTargetAmount = categories.reduce((s, c) => s + c.initAmount, 0);
-        const totalTargetQty = categories.reduce((s, c) => s + c.initQty, 0);
-        const totalSoldAmount = filteredSales.reduce((s, r) => s + r.totalAmount, 0);
-        const totalSoldQty = filteredSales.reduce((s, r) => s + r.qty, 0);
+        // 그룹별 유상 평균 매입단가(공급가) 확정
+        categories.forEach(cat => {
+            ['pre2026', 'separate', 'pre2027'].forEach(g => {
+                const b = cat.groups[g];
+                if (b.buyPaidQty > 0 && b.buySupply > 0) {
+                    b.unitPrice = Math.round(b.buySupply / b.buyPaidQty);
+                }
+            });
+        });
+
+        // 2. 판매 집계 (단가 직매칭 + 선입선출 이월)
+        const filteredSales = getFilteredExtInvSalesData();
+        // 시간순(오래된 순)으로 처리해 FIFO 이월을 정확히 반영
+        const salesAsc = [...filteredSales].sort((a, b) => (a.dateNo || '').localeCompare(b.dateNo || ''));
+
+        const allocateSaleToOrder = (cat, qty, amount, order) => {
+            if (qty <= 0) return;
+            let remQty = qty;
+            let remAmt = amount;
+            for (let i = 0; i < order.length; i++) {
+                const g = order[i];
+                const b = cat.groups[g];
+                const avail = Math.max(b.buyQty - b.soldQty, 0);
+                if (i === order.length - 1) {
+                    b.soldQty += remQty;
+                    b.soldAmount += remAmt;
+                    remQty = 0;
+                    remAmt = 0;
+                } else if (avail > 0) {
+                    const take = Math.min(remQty, avail);
+                    const takeAmt = take === remQty ? remAmt : Math.round((amount * take) / qty);
+                    b.soldQty += take;
+                    b.soldAmount += takeAmt;
+                    remQty -= take;
+                    remAmt -= takeAmt;
+                    if (remQty <= 0) break;
+                }
+            }
+        };
+
+        salesAsc.forEach(s => {
+            const normCode = normalizeExtInvCode(s.code);
+            if (!normCode) return;
+            const cat = ensureCategory(normCode, s.code, s.name);
+            if (!cat) return;
+
+            const qty = s.qty || 0;
+            const amt = s.totalAmount || 0;
+            const saleUnitPrice = s.unitPrice || 0;
+            const p26Price = cat.groups.pre2026.unitPrice || 0;
+            const p27Price = cat.groups.pre2027.unitPrice || 0;
+
+            let order = ['pre2026', 'separate', 'pre2027'];
+            if (normCode === 'EXT50T' || normCode === 'EXT1000S(보상)') {
+                order = ['separate'];
+            } else if (normCode === 'EXT1000') {
+                order = ['pre2027'];
+            } else if (normCode === 'EXT1000S(Demo)') {
+                order = ['pre2026'];
+            } else if (saleUnitPrice > 0 && p27Price > 0 && saleUnitPrice === p27Price && saleUnitPrice !== p26Price) {
+                // 2027년 할인선매입 단가(예: 1,000,000 / 336,000 / 6,300,000)로 출고된 건은 2027 할인선매입에서 직접 차감
+                order = ['pre2027', 'pre2026', 'separate'];
+            } else if (cat.groups.pre2026.buyQty === 0 && cat.groups.separate.buyQty > 0) {
+                order = ['separate', 'pre2027'];
+            } else if (cat.groups.pre2026.buyQty === 0 && cat.groups.separate.buyQty === 0 && cat.groups.pre2027.buyQty > 0) {
+                order = ['pre2027'];
+            }
+
+            allocateSaleToOrder(cat, qty, amt, order);
+        });
+
+        // 3. 잔여수량 및 잔여 재고금액 산출
+        const groupTotals = {
+            pre2026: { label: '2026년 선매입', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 },
+            separate: { label: '별도구매', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 },
+            pre2027: { label: '2027년 할인선매입', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 },
+            all: { label: '전체 통합', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 }
+        };
+
+        categories.forEach(cat => {
+            ['pre2026', 'separate', 'pre2027'].forEach(g => {
+                const b = cat.groups[g];
+                b.stockQty = Math.max(b.buyQty - b.soldQty, 0);
+                const avgVatUnit = b.buyQty > 0 ? (b.buyAmount / b.buyQty) : 0;
+                b.stockValue = b.stockQty > 0 ? Math.round(b.stockQty * avgVatUnit) : 0;
+
+                groupTotals[g].buyQty += b.buyQty;
+                groupTotals[g].buyAmount += b.buyAmount;
+                groupTotals[g].soldQty += b.soldQty;
+                groupTotals[g].soldAmount += b.soldAmount;
+                groupTotals[g].stockQty += b.stockQty;
+                groupTotals[g].stockValue += b.stockValue;
+            });
+
+            cat.totalBuyQty = cat.groups.pre2026.buyQty + cat.groups.separate.buyQty + cat.groups.pre2027.buyQty;
+            cat.totalBuyAmount = cat.groups.pre2026.buyAmount + cat.groups.separate.buyAmount + cat.groups.pre2027.buyAmount;
+            cat.totalSoldQty = cat.groups.pre2026.soldQty + cat.groups.separate.soldQty + cat.groups.pre2027.soldQty;
+            cat.totalSoldAmount = cat.groups.pre2026.soldAmount + cat.groups.separate.soldAmount + cat.groups.pre2027.soldAmount;
+            cat.totalStockQty = cat.groups.pre2026.stockQty + cat.groups.separate.stockQty + cat.groups.pre2027.stockQty;
+            cat.totalStockValue = cat.groups.pre2026.stockValue + cat.groups.separate.stockValue + cat.groups.pre2027.stockValue;
+
+            groupTotals.all.buyQty += cat.totalBuyQty;
+            groupTotals.all.buyAmount += cat.totalBuyAmount;
+            groupTotals.all.soldQty += cat.totalSoldQty;
+            groupTotals.all.soldAmount += cat.totalSoldAmount;
+            groupTotals.all.stockQty += cat.totalStockQty;
+            groupTotals.all.stockValue += cat.totalStockValue;
+        });
+
+        return { categories, groupTotals, filteredSales };
+    }
+
+    function renderExtInventoryView() {
+        const activeTab = state.extInvStockTab || 'all';
+        document.querySelectorAll('#ext-inv-stock-tabs .filter-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.extStockTab === activeTab);
+        });
+
+        const { categories, groupTotals } = computeExtInventoryModel();
+        const activeSummary = groupTotals[activeTab] || groupTotals.all;
+
+        // 1. 상단 목표달성 게이지 업데이트 (선택 탭 연동)
+        const goalTitleEl = document.getElementById('ext-inv-goal-title');
+        if (goalTitleEl) {
+            const titleMap = {
+                all: '🎯 EXT 판매 목표 달성 현황 (전체 통합)',
+                pre2026: '🎯 2026년 선매입 판매 목표 달성 현황',
+                separate: '🎯 EXT 별도구매 판매 달성 현황',
+                pre2027: '🎯 2027년 할인선매입 판매 목표 달성 현황'
+            };
+            goalTitleEl.textContent = titleMap[activeTab] || titleMap.all;
+        }
+
+        const totalTargetAmount = activeSummary.buyAmount;
+        const totalSoldAmount = activeSummary.soldAmount;
+        const totalRemainAmount = totalTargetAmount - totalSoldAmount;
         const achievementRate = totalTargetAmount > 0 ? ((totalSoldAmount / totalTargetAmount) * 100) : 0;
 
-        // 4. Update gauge
         const gaugeFill = document.getElementById('ext-inv-gauge-fill');
         const gaugePercent = document.getElementById('ext-inv-gauge-percent');
-        
         const targetAmountEl = document.getElementById('ext-inv-target-amount');
         const actualAmountEl = document.getElementById('ext-inv-actual-amount');
         const remainAmountEl = document.getElementById('ext-inv-remain-amount');
-        
-        const totalRemainAmount = totalTargetAmount - totalSoldAmount;
 
         if (gaugeFill) {
             const displayWidth = Math.min(achievementRate, 100);
             gaugeFill.style.width = displayWidth + '%';
             gaugeFill.classList.add('animate');
-            if (achievementRate >= 100) {
-                gaugeFill.classList.add('gauge-over');
-            } else {
-                gaugeFill.classList.remove('gauge-over');
-            }
+            gaugeFill.classList.toggle('gauge-over', achievementRate >= 100);
         }
         if (gaugePercent) gaugePercent.textContent = achievementRate.toFixed(1);
-
         if (targetAmountEl) targetAmountEl.textContent = totalTargetAmount.toLocaleString() + '원';
         if (actualAmountEl) actualAmountEl.textContent = totalSoldAmount.toLocaleString() + '원';
         if (remainAmountEl) remainAmountEl.textContent = totalRemainAmount.toLocaleString() + '원';
 
-        // 5. Inventory table
-        const tbody = document.getElementById('ext-inv-tbody');
-        const tfoot = document.getElementById('ext-inv-tfoot');
-        if (tbody) {
-            let sumTargetQty = 0;
-            let sumAddQty = 0;
-            let sumTargetAmount = 0;
-            let sumSoldQty = 0;
-            let sumSoldAmount = 0;
-            let sumStockQty = 0;
-
-            const displayList = categories.filter(c => c.initQty > 0 || c.soldQty > 0 || c.addQty > 0);
-
-            tbody.innerHTML = displayList.map(c => {
-                const stockQty = Math.max((c.initQty + (c.addQty || 0)) - c.soldQty, 0);
-                const soldRate = c.initQty > 0 ? ((c.soldQty / c.initQty) * 100).toFixed(1) : '0.0';
-
-                sumTargetQty += c.initQty;
-                sumAddQty += (c.addQty || 0);
-                sumTargetAmount += c.initAmount;
-                sumSoldQty += c.soldQty;
-                sumSoldAmount += c.soldAmount;
-                sumStockQty += stockQty;
-
-                let statusHTML = '';
-                if (stockQty <= 0) {
-                    statusHTML = '<span class="tag correction">품절</span>';
-                } else if (stockQty <= 5) {
-                    statusHTML = '<span class="tag correction" style="background:rgba(245,158,11,0.1);color:var(--accent-amber);">재고 부족</span>';
-                } else {
-                    statusHTML = '<span class="tag normal" style="background:rgba(16,185,129,0.1);color:var(--accent-emerald);">보유중</span>';
-                }
-
+        // 2. 3개 재고 그룹 요약 미니카드 바 렌더링
+        const groupCardsEl = document.getElementById('ext-inv-group-cards');
+        if (groupCardsEl) {
+            const cardDefs = [
+                { key: 'pre2026', title: '2026년 매입', accent: '#4f46e5', badge: '2026 선매입 단가' },
+                { key: 'pre2027', title: '2027년 매입', accent: '#059669', badge: '2027 할인매입 단가' },
+                { key: 'separate', title: '별도수량', accent: '#d97706', badge: '별도·보상·튜브' }
+            ];
+            groupCardsEl.innerHTML = cardDefs.map(cd => {
+                const g = groupTotals[cd.key];
+                const isSelected = activeTab === cd.key;
+                const rate = g.buyQty > 0 ? ((g.soldQty / g.buyQty) * 100).toFixed(1) : '0.0';
                 return `
-                    <tr>
-                        <td style="font-weight:700;">${c.name}</td>
-                        <td style="font-family:monospace;font-size:0.82rem;color:var(--text-secondary);">${c.code}</td>
-                        <td class="text-center" style="font-weight:600;">${c.initQty}개</td>
-                        <td class="text-center" style="font-weight:600;">${(c.addQty || 0).toLocaleString()}개</td>
-                        <td class="text-right" style="font-feature-settings:'tnum';font-variant-numeric:tabular-nums;">${c.initAmount.toLocaleString()}원</td>
-                        <td class="text-center" style="font-weight:600;color:var(--accent-indigo);">${c.soldQty}개<br><span style="font-size:0.75rem;color:var(--text-tertiary);">(${soldRate}%)</span></td>
-                        <td class="text-right" style="font-feature-settings:'tnum';font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${c.soldAmount.toLocaleString()}원</td>
-                        <td class="text-center" style="font-weight:700;color:${stockQty <= 5 ? 'var(--accent-rose)' : 'var(--text-primary)'}">${stockQty}개</td>
-                        <td class="text-center">${statusHTML}</td>
-                    </tr>
+                    <div data-ext-group-card="${cd.key}" style="cursor:pointer; padding:12px 14px; border-radius:10px; background:var(--bg-card); border:${isSelected ? `2px solid ${cd.accent}` : '1px solid var(--border-subtle)'}; box-shadow:${isSelected ? 'var(--shadow-md)' : 'none'}; transition:all 0.15s ease;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                            <span style="font-weight:800; font-size:0.9rem; color:var(--text-primary);">${cd.title}</span>
+                            <span style="font-size:0.72rem; font-weight:700; color:${cd.accent}; background:${cd.accent}15; padding:2px 8px; border-radius:999px;">${cd.badge}</span>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; align-items:baseline; font-size:0.82rem; color:var(--text-secondary); margin-bottom:4px;">
+                            <span>매입 <strong style="color:var(--text-primary);">${g.buyQty.toLocaleString()}개</strong> (${formatShortCurrency(g.buyAmount)})</span>
+                            <span>판매 <strong style="color:var(--accent-indigo);">${g.soldQty.toLocaleString()}개</strong> (${rate}%)</span>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; align-items:baseline; font-size:0.84rem; padding-top:6px; border-top:1px dashed var(--border-subtle);">
+                            <span style="color:var(--text-secondary);">재고수량</span>
+                            <span><strong style="color:${cd.accent}; font-size:0.95rem;">${g.stockQty.toLocaleString()}개</strong> <span style="font-size:0.76rem; color:var(--text-tertiary);">(${formatShortCurrency(g.stockValue)})</span></span>
+                        </div>
+                    </div>
                 `;
             }).join('');
 
-            if (tfoot) {
-                tfoot.innerHTML = `
-                    <tr class="total-row">
-                        <td colspan="2" class="text-center" style="font-weight:800;">합계</td>
-                        <td class="text-center" style="font-weight:800;">${sumTargetQty.toLocaleString()}개</td>
-                        <td class="text-center" style="font-weight:800;">${sumAddQty.toLocaleString()}개</td>
-                        <td class="text-right" style="font-weight:800;font-feature-settings:'tnum';font-variant-numeric:tabular-nums;">${sumTargetAmount.toLocaleString()}원</td>
-                        <td class="text-center" style="font-weight:800;color:var(--accent-indigo);">${sumSoldQty.toLocaleString()}개</td>
-                        <td class="text-right" style="font-weight:800;font-feature-settings:'tnum';font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${sumSoldAmount.toLocaleString()}원</td>
-                        <td class="text-center" style="font-weight:800;">${sumStockQty.toLocaleString()}개</td>
-                        <td class="text-center" style="font-weight:800;color:var(--text-tertiary);">-</td>
-                    </tr>
-                `;
+            groupCardsEl.querySelectorAll('[data-ext-group-card]').forEach(el => {
+                el.addEventListener('click', () => {
+                    const key = el.dataset.extGroupCard;
+                    state.extInvStockTab = (state.extInvStockTab === key) ? 'all' : key;
+                    renderExtInventoryView();
+                });
+            });
+        }
+
+        // 3. 서브타이틀 업데이트
+        const subtitleEl = document.getElementById('ext-inv-stock-subtitle');
+        if (subtitleEl) {
+            const subMap = {
+                all: '2026년 매입수량 · 2027년 매입수량 · 별도수량을 매입단가 기준으로 구분 집계합니다. (상단 탭 또는 카드 클릭 시 단가별 상세 재고 확인)',
+                pre2026: '2026년 매입 (2025/12/30 선매입 · 1,250,000 / 420,000 / 8,500,000원 단가 기준) 품목별 재고 현황',
+                pre2027: '2027년 매입 (2026/09/28 할인선매입 · 1,000,000 / 336,000 / 6,300,000 / 4,900,000원 할인단가 기준) 품목별 재고 현황',
+                separate: '별도수량 (별도구매·별도매입·보상판매 및 2026년 매입 초과 소진분) 품목별 재고 현황'
+            };
+            subtitleEl.textContent = subMap[activeTab] || subMap.all;
+        }
+
+        // 4. 품목별 재고 현황 테이블 렌더링
+        const thead = document.getElementById('ext-inv-thead');
+        const tbody = document.getElementById('ext-inv-tbody');
+        const tfoot = document.getElementById('ext-inv-tfoot');
+
+        const makeStatusBadge = stockQty => {
+            if (stockQty <= 0) return '<span class="tag correction">품절</span>';
+            if (stockQty <= 5) return '<span class="tag correction" style="background:rgba(245,158,11,0.1);color:var(--accent-amber);">재고 부족</span>';
+            return '<span class="tag normal" style="background:rgba(16,185,129,0.1);color:var(--accent-emerald);">보유중</span>';
+        };
+
+        if (tbody) {
+            if (activeTab === 'all') {
+                if (thead) {
+                    thead.innerHTML = `
+                        <tr>
+                            <th>품목명</th>
+                            <th>품목코드</th>
+                            <th class="text-center">2026년 매입수량</th>
+                            <th class="text-center">2027년 매입수량</th>
+                            <th class="text-center">별도수량</th>
+                            <th class="text-center">판매수량</th>
+                            <th class="text-right">판매금액</th>
+                            <th class="text-center">재고수량</th>
+                            <th class="text-center">상태</th>
+                        </tr>
+                    `;
+                }
+
+                const displayList = categories.filter(c => c.totalBuyQty > 0 || c.totalSoldQty > 0);
+                const fmtQtyCell = (b, color) => {
+                    if (b.buyQty === 0) return '<span style="color:var(--text-tertiary);">0개</span>';
+                    return `<span style="font-weight:700; color:var(--text-primary);">${b.buyQty.toLocaleString()}개</span><br><span style="font-size:0.73rem; color:${b.stockQty <= 0 ? 'var(--text-tertiary)' : color};">재고 ${b.stockQty.toLocaleString()}개</span>`;
+                };
+
+                tbody.innerHTML = displayList.map(c => {
+                    const soldRate = c.totalBuyQty > 0 ? ((c.totalSoldQty / c.totalBuyQty) * 100).toFixed(1) : '0.0';
+                    return `
+                        <tr>
+                            <td style="font-weight:700;">${c.name}</td>
+                            <td style="font-family:monospace;font-size:0.82rem;color:var(--text-secondary);">${c.code}</td>
+                            <td class="text-center">${fmtQtyCell(c.groups.pre2026, '#4f46e5')}</td>
+                            <td class="text-center">${fmtQtyCell(c.groups.pre2027, '#059669')}</td>
+                            <td class="text-center">${fmtQtyCell(c.groups.separate, '#d97706')}</td>
+                            <td class="text-center" style="font-weight:600;color:var(--accent-indigo);">${c.totalSoldQty.toLocaleString()}개<br><span style="font-size:0.74rem;color:var(--text-tertiary);">(${soldRate}%)</span></td>
+                            <td class="text-right" style="font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${c.totalSoldAmount.toLocaleString()}원</td>
+                            <td class="text-center" style="font-weight:800;color:${c.totalStockQty <= 5 ? 'var(--accent-rose)' : 'var(--text-primary)'}">${c.totalStockQty.toLocaleString()}개</td>
+                            <td class="text-center">${makeStatusBadge(c.totalStockQty)}</td>
+                        </tr>
+                    `;
+                }).join('');
+
+                if (tfoot) {
+                    const g26 = groupTotals.pre2026;
+                    const g27 = groupTotals.pre2027;
+                    const gSep = groupTotals.separate;
+                    const gAll = groupTotals.all;
+                    tfoot.innerHTML = `
+                        <tr class="total-row">
+                            <td colspan="2" class="text-center" style="font-weight:800;">합계</td>
+                            <td class="text-center" style="font-weight:800;">${g26.buyQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:#4f46e5;">재고 ${g26.stockQty.toLocaleString()}개</span></td>
+                            <td class="text-center" style="font-weight:800;">${g27.buyQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:#059669;">재고 ${g27.stockQty.toLocaleString()}개</span></td>
+                            <td class="text-center" style="font-weight:800;">${gSep.buyQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:#d97706;">재고 ${gSep.stockQty.toLocaleString()}개</span></td>
+                            <td class="text-center" style="font-weight:800;color:var(--accent-indigo);">${gAll.soldQty.toLocaleString()}개</td>
+                            <td class="text-right" style="font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${gAll.soldAmount.toLocaleString()}원</td>
+                            <td class="text-center" style="font-weight:800;">${gAll.stockQty.toLocaleString()}개</td>
+                            <td class="text-center" style="font-weight:800;color:var(--text-tertiary);">-</td>
+                        </tr>
+                    `;
+                }
+            } else {
+                const qtyColLabel = activeTab === 'pre2026' ? '2026년 매입수량' : (activeTab === 'pre2027' ? '2027년 매입수량' : '별도수량');
+                if (thead) {
+                    thead.innerHTML = `
+                        <tr>
+                            <th>품목명</th>
+                            <th>품목코드</th>
+                            <th class="text-right">매입단가(공급가)</th>
+                            <th class="text-center">${qtyColLabel}</th>
+                            <th class="text-right">매입금액(VAT)</th>
+                            <th class="text-center">판매수량</th>
+                            <th class="text-right">판매금액</th>
+                            <th class="text-center">재고수량</th>
+                            <th class="text-right">재고금액</th>
+                            <th class="text-center">상태</th>
+                        </tr>
+                    `;
+                }
+
+                const displayList = categories.filter(c => {
+                    const b = c.groups[activeTab];
+                    return b && (b.buyQty > 0 || b.soldQty > 0);
+                });
+
+                tbody.innerHTML = displayList.map(c => {
+                    const b = c.groups[activeTab];
+                    const soldRate = b.buyQty > 0 ? ((b.soldQty / b.buyQty) * 100).toFixed(1) : '0.0';
+                    const unitPriceText = b.unitPrice > 0 ? `${b.unitPrice.toLocaleString()}원` : '<span style="color:var(--text-tertiary);">무상</span>';
+                    return `
+                        <tr>
+                            <td style="font-weight:700;">${c.name}</td>
+                            <td style="font-family:monospace;font-size:0.82rem;color:var(--text-secondary);">${c.code}</td>
+                            <td class="text-right" style="font-variant-numeric:tabular-nums;color:var(--text-secondary);">${unitPriceText}</td>
+                            <td class="text-center" style="font-weight:600;">${b.buyQty.toLocaleString()}개</td>
+                            <td class="text-right" style="font-variant-numeric:tabular-nums;">${b.buyAmount.toLocaleString()}원</td>
+                            <td class="text-center" style="font-weight:600;color:var(--accent-indigo);">${b.soldQty.toLocaleString()}개<br><span style="font-size:0.74rem;color:var(--text-tertiary);">(${soldRate}%)</span></td>
+                            <td class="text-right" style="font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${b.soldAmount.toLocaleString()}원</td>
+                            <td class="text-center" style="font-weight:800;color:${b.stockQty <= 5 ? 'var(--accent-rose)' : 'var(--text-primary)'}">${b.stockQty.toLocaleString()}개</td>
+                            <td class="text-right" style="font-variant-numeric:tabular-nums;font-weight:600;">${b.stockValue.toLocaleString()}원</td>
+                            <td class="text-center">${makeStatusBadge(b.stockQty)}</td>
+                        </tr>
+                    `;
+                }).join('');
+
+                if (tfoot) {
+                    const g = activeSummary;
+                    const totRate = g.buyQty > 0 ? ((g.soldQty / g.buyQty) * 100).toFixed(1) : '0.0';
+                    tfoot.innerHTML = `
+                        <tr class="total-row">
+                            <td colspan="3" class="text-center" style="font-weight:800;">${g.label} 합계</td>
+                            <td class="text-center" style="font-weight:800;">${g.buyQty.toLocaleString()}개</td>
+                            <td class="text-right" style="font-weight:800;font-variant-numeric:tabular-nums;">${g.buyAmount.toLocaleString()}원</td>
+                            <td class="text-center" style="font-weight:800;color:var(--accent-indigo);">${g.soldQty.toLocaleString()}개 (${totRate}%)</td>
+                            <td class="text-right" style="font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${g.soldAmount.toLocaleString()}원</td>
+                            <td class="text-center" style="font-weight:800;">${g.stockQty.toLocaleString()}개</td>
+                            <td class="text-right" style="font-weight:800;font-variant-numeric:tabular-nums;">${g.stockValue.toLocaleString()}원</td>
+                            <td class="text-center" style="font-weight:800;color:var(--text-tertiary);">-</td>
+                        </tr>
+                    `;
+                }
             }
         }
 
-        // 6. Additional purchase table
+        // 5. 매입 현황 테이블
         renderExtInvAddPurchaseList();
 
-        // 7. Sales list
+        // 6. 판매 현황 리스트
         renderExtInvSalesList();
     }
 
     function renderExtInvAddPurchaseList() {
-        const data = state.extInvAddPurchaseData || [];
+        const allData = state.extInvAddPurchaseData || [];
+        const filterKey = state.extInvPurchaseFilter || 'all';
+        document.querySelectorAll('#ext-inv-purchase-filter .filter-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.extPurchaseFilter === filterKey);
+        });
+
+        const data = filterKey === 'all'
+            ? allData
+            : allData.filter(r => classifyExtPurchaseGroup(r) === filterKey);
+
         const tbody = document.getElementById('ext-inv-add-purchase-tbody');
         const tfoot = document.getElementById('ext-inv-add-purchase-tfoot');
         if (!tbody) return;
@@ -4666,7 +4935,7 @@
         if (data.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="10" class="text-center" style="padding:24px 0; color:var(--text-tertiary); font-weight:500;">등록된 매입 내역이 없습니다. 우측 상단의 "월별 CSV 등록하기" 버튼을 눌러 등록해 주세요.</td>
+                    <td colspan="10" class="text-center" style="padding:24px 0; color:var(--text-tertiary); font-weight:500;">선택한 구분에 해당하는 매입 내역이 없습니다.</td>
                 </tr>
             `;
             if (tfoot) tfoot.innerHTML = '';
@@ -4692,11 +4961,13 @@
         const totalSupply = data.reduce((s, r) => s + (r.supplyAmount || 0), 0);
         const totalTax = data.reduce((s, r) => s + (r.taxAmount || 0), 0);
         const totalAmount = data.reduce((s, r) => s + (r.totalAmount || 0), 0);
+        const filterLabelMap = { all: '전체', pre2026: '2026년 매입', pre2027: '2027년 할인매입', separate: '별도매입' };
+        const filterLabel = filterLabelMap[filterKey] || '전체';
 
         if (tfoot) {
             tfoot.innerHTML = `
                 <tr class="total-row">
-                    <td colspan="5" class="text-center">합계 (${data.length.toLocaleString()}건)</td>
+                    <td colspan="5" class="text-center">${filterLabel} 합계 (${data.length.toLocaleString()}건)</td>
                     <td class="text-center">${totalQty.toLocaleString()}개</td>
                     <td class="text-right">-</td>
                     <td class="text-right">${totalSupply.toLocaleString()}원</td>
@@ -6926,6 +7197,22 @@
             });
         }
 
+        // EXT 품목별 재고 현황 구분 탭 이벤트
+        document.querySelectorAll('#ext-inv-stock-tabs .filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.extInvStockTab = btn.dataset.extStockTab || 'all';
+                renderExtInventoryView();
+            });
+        });
+
+        // EXT 매입 현황 구분 필터 이벤트
+        document.querySelectorAll('#ext-inv-purchase-filter .filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.extInvPurchaseFilter = btn.dataset.extPurchaseFilter || 'all';
+                renderExtInvAddPurchaseList();
+            });
+        });
+
         // NGS 재고관리 컨트롤 이벤트
         document.querySelectorAll('#ngs-report-period-tabs .filter-btn').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -8463,80 +8750,56 @@
         return createExcelSheet(aoa);
     }
 
-    function buildExtInvStockSheet() {
-        const categories = [
-            { id: 'EXT10096K', code: 'EXT10096K', name: 'ExT 100 ul Kit (96 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT1096K', code: 'EXT1096K', name: 'ExT 10 ul Kit (96 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT1000S', code: 'EXT1000S', name: 'ExT Starter Pack (192 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT1000', code: 'EXT1000', name: 'ExTransfection System', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT10025K', code: 'EXT10025K', name: 'ExT 100 ul Kit (25 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT1025K', code: 'EXT1025K', name: 'ExT 10 ul Kit (25 rxn)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT1000S(Demo)', code: 'EXT1000S(Demo)', name: 'ExT Starter Pack (Demo)', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 },
-            { id: 'EXT50T', code: 'EXT50T', name: 'ExTransfection Tube', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 }
-        ];
-
-        const isExtBaseRow = p => ((p.spec || '').trim() === '2026년' || (p.dateNo || '').trim().startsWith('2025/12/30'));
-        const hasUnifiedBaseRows = (state.extInvAddPurchaseData || []).some(isExtBaseRow);
-
-        if (hasUnifiedBaseRows) {
-            (state.extInvAddPurchaseData || []).forEach(p => {
-                const normCode = normalizeExtInvCode(p.code);
-                let cat = categories.find(c => c.id === normCode);
-                if (!cat && normCode) {
-                    cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
-                    categories.push(cat);
-                }
-                if (cat) {
-                    if (isExtBaseRow(p)) { cat.initQty += (p.qty || 0); cat.initAmount += (p.totalAmount || 0); }
-                    else { cat.addQty += (p.qty || 0); cat.addAmount += (p.totalAmount || 0); }
-                }
+    function buildExtInvStockSheet(groupKey = 'all') {
+        const { categories, groupTotals } = computeExtInventoryModel();
+        if (groupKey === 'all') {
+            const displayList = categories.filter(c => c.totalBuyQty > 0 || c.totalSoldQty > 0);
+            const aoa = [['품목명', '품목코드', '2026년 매입수량', '2026년 재고수량', '2027년 매입수량', '2027년 재고수량', '별도수량', '별도 재고수량', '판매수량', '소진율', '판매금액', '재고수량', '상태']];
+            displayList.forEach(c => {
+                const soldRate = c.totalBuyQty > 0 ? (c.totalSoldQty / c.totalBuyQty) : 0;
+                const status = c.totalStockQty <= 0 ? '품절' : (c.totalStockQty <= 5 ? '재고 부족' : '보유중');
+                aoa.push([
+                    c.name, c.code,
+                    c.groups.pre2026.buyQty, c.groups.pre2026.stockQty,
+                    c.groups.pre2027.buyQty, c.groups.pre2027.stockQty,
+                    c.groups.separate.buyQty, c.groups.separate.stockQty,
+                    c.totalSoldQty, soldRate, c.totalSoldAmount, c.totalStockQty, status
+                ]);
             });
-        } else {
-            (state.extInvPurchaseData || []).forEach(p => {
-                const normCode = normalizeExtInvCode(p.code);
-                let cat = categories.find(c => c.id === normCode);
-                if (!cat && normCode) {
-                    cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
-                    categories.push(cat);
-                }
-                if (cat) { cat.initQty += (p.qty || 0); cat.initAmount += (p.totalAmount || 0); }
-            });
-
-            (state.extInvAddPurchaseData || []).forEach(p => {
-                const normCode = normalizeExtInvCode(p.code);
-                let cat = categories.find(c => c.id === normCode);
-                if (!cat && normCode) {
-                    cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
-                    categories.push(cat);
-                }
-                if (cat) { cat.addQty += (p.qty || 0); cat.addAmount += (p.totalAmount || 0); }
-            });
+            const g26 = groupTotals.pre2026, g27 = groupTotals.pre2027, gSep = groupTotals.separate, gAll = groupTotals.all;
+            aoa.push([
+                '합계', '',
+                g26.buyQty, g26.stockQty,
+                g27.buyQty, g27.stockQty,
+                gSep.buyQty, gSep.stockQty,
+                gAll.soldQty, gAll.buyQty > 0 ? (gAll.soldQty / gAll.buyQty) : 0, gAll.soldAmount, gAll.stockQty, ''
+            ]);
+            return createExcelSheet(aoa, [9]);
         }
 
-        getFilteredExtInvSalesData().forEach(s => {
-            const normCode = normalizeExtInvCode(s.code);
-            const cat = categories.find(c => c.id === normCode);
-            if (cat) { cat.soldQty += (s.qty || 0); cat.soldAmount += (s.totalAmount || 0); }
+        const displayList = categories.filter(c => {
+            const b = c.groups[groupKey];
+            return b && (b.buyQty > 0 || b.soldQty > 0);
         });
-
-        const displayList = categories.filter(c => c.initQty > 0 || c.soldQty > 0 || c.addQty > 0);
-        const aoa = [['품목명', '품목코드', '목표수량', '추가매입수량', '목표금액', '판매수량', '달성률', '판매금액', '잔여수량', '상태']];
-        let sInitQty = 0, sAddQty = 0, sInitAmt = 0, sSoldQty = 0, sSoldAmt = 0, sStockQty = 0;
-
+        const g = groupTotals[groupKey];
+        const qtyLabel = groupKey === 'pre2026' ? '2026년 매입수량' : (groupKey === 'pre2027' ? '2027년 매입수량' : '별도수량');
+        const aoa = [['품목명', '품목코드', '매입단가(공급가)', qtyLabel, '매입금액(VAT)', '판매수량', '소진율', '판매금액', '재고수량', '재고금액', '상태']];
         displayList.forEach(c => {
-            const stockQty = Math.max((c.initQty + (c.addQty || 0)) - c.soldQty, 0);
-            const soldRate = c.initQty > 0 ? (c.soldQty / c.initQty) : 0;
-            const status = stockQty <= 0 ? '품절' : (stockQty <= 5 ? '재고 부족' : '보유중');
-            sInitQty += c.initQty; sAddQty += (c.addQty || 0); sInitAmt += c.initAmount;
-            sSoldQty += c.soldQty; sSoldAmt += c.soldAmount; sStockQty += stockQty;
-            aoa.push([c.name, c.code, c.initQty, c.addQty || 0, c.initAmount, c.soldQty, soldRate, c.soldAmount, stockQty, status]);
+            const b = c.groups[groupKey];
+            const soldRate = b.buyQty > 0 ? (b.soldQty / b.buyQty) : 0;
+            const status = b.stockQty <= 0 ? '품절' : (b.stockQty <= 5 ? '재고 부족' : '보유중');
+            aoa.push([c.name, c.code, b.unitPrice, b.buyQty, b.buyAmount, b.soldQty, soldRate, b.soldAmount, b.stockQty, b.stockValue, status]);
         });
-        aoa.push(['합계', '', sInitQty, sAddQty, sInitAmt, sSoldQty, sInitQty > 0 ? (sSoldQty / sInitQty) : 0, sSoldAmt, sStockQty, '']);
+        aoa.push([`${g.label} 합계`, '', '', g.buyQty, g.buyAmount, g.soldQty, g.buyQty > 0 ? (g.soldQty / g.buyQty) : 0, g.soldAmount, g.stockQty, g.stockValue, '']);
         return createExcelSheet(aoa, [6]);
     }
 
-    function buildExtInvAddPurchaseSheet() {
-        const data = state.extInvAddPurchaseData || [];
+    function buildExtInvAddPurchaseSheet(ignoreFilter = false) {
+        const allData = state.extInvAddPurchaseData || [];
+        const filterKey = ignoreFilter ? 'all' : (state.extInvPurchaseFilter || 'all');
+        const data = filterKey === 'all'
+            ? allData
+            : allData.filter(r => classifyExtPurchaseGroup(r) === filterKey);
         const aoa = [['일자-No.', '구분', '사양', '품목코드', '품목명(규격)', '수량', '단가', '공급가액', '부가세', '합계']];
         let totQty = 0, totSup = 0, totTax = 0, totAmt = 0;
         data.forEach(r => {
@@ -8843,9 +9106,12 @@
                 }
 
                 case 'ext-inv-stock':
-                    XLSX.utils.book_append_sheet(wb, buildExtInvStockSheet(), 'EXT_품목별재고현황');
+                    XLSX.utils.book_append_sheet(wb, buildExtInvStockSheet('all'), 'EXT_통합재고현황');
+                    XLSX.utils.book_append_sheet(wb, buildExtInvStockSheet('pre2026'), 'EXT_2026선매입');
+                    XLSX.utils.book_append_sheet(wb, buildExtInvStockSheet('separate'), 'EXT_별도구매');
+                    XLSX.utils.book_append_sheet(wb, buildExtInvStockSheet('pre2027'), 'EXT_2027할인선매입');
                     filename = `NGS결산_EXT재고현황_${stamp}.xlsx`;
-                    toastMsg = '📥 EXT 품목별 재고 현황이 엑셀로 다운로드되었습니다.';
+                    toastMsg = '📥 EXT 품목별 재고 현황(통합 · 2026선매입 · 별도구매 · 2027할인선매입 4개 시트)이 엑셀로 다운로드되었습니다.';
                     break;
 
                 case 'ext-inv-add-purchase':
@@ -8918,7 +9184,7 @@
                     XLSX.utils.book_append_sheet(wb, buildCardSalesSheet(), '카드매출');
                     XLSX.utils.book_append_sheet(wb, buildPurchasesSheet(true), '매입내역');
                     XLSX.utils.book_append_sheet(wb, buildExtInvStockSheet(), 'EXT_재고현황');
-                    XLSX.utils.book_append_sheet(wb, buildExtInvAddPurchaseSheet(), 'EXT_추가매입');
+                    XLSX.utils.book_append_sheet(wb, buildExtInvAddPurchaseSheet(true), 'EXT_매입현황');
                     XLSX.utils.book_append_sheet(wb, buildExtInvSalesSheet(true), 'EXT_판매현황');
                     XLSX.utils.book_append_sheet(wb, buildNgsReportSheet(), 'NGS_결산보고서');
                     XLSX.utils.book_append_sheet(wb, buildNgsStockSheet(true), 'NGS_재고현황');

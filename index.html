@@ -507,7 +507,7 @@
                 <div class="view" id="view-ext-inventory">
                     <!-- 목표달성 게이지 섹션 -->
                     <div class="goal-section">
-                        <h2 class="goal-title">🎯 2026년 EXT 판매 목표 달성 현황</h2>
+                        <h2 class="goal-title" id="ext-inv-goal-title">🎯 EXT 판매 목표 달성 현황 (전체 통합)</h2>
                         <div class="goal-content">
                             <div class="goal-gauge-area">
                                 <div class="goal-gauge-container">
@@ -538,27 +538,37 @@
 
                     <!-- 재고현황 테이블 -->
                     <div class="table-card">
-                        <div class="table-header">
-                            <h3>📦 품목별 재고 현황</h3>
-                            <div class="table-actions">
+                        <div class="table-header ngs-report-header">
+                            <div style="display:flex; flex-direction:column; gap:3px;">
+                                <h3 style="margin:0;">📦 품목별 재고 현황</h3>
+                                <span style="font-size:0.76rem; color:var(--text-secondary);" id="ext-inv-stock-subtitle">2026년 선매입 · 별도구매 · 2027년 할인선매입을 매입단가 기준으로 구분 관리합니다.</span>
+                            </div>
+                            <div class="table-actions" style="flex-wrap:wrap; gap:8px;">
+                                <div class="filter-group" id="ext-inv-stock-tabs">
+                                    <button class="filter-btn active" data-ext-stock-tab="all">전체 통합</button>
+                                    <button class="filter-btn" data-ext-stock-tab="pre2026">2026년 매입</button>
+                                    <button class="filter-btn" data-ext-stock-tab="pre2027">2027년 매입</button>
+                                    <button class="filter-btn" data-ext-stock-tab="separate">별도수량</button>
+                                </div>
                                 <button class="btn-excel-download" onclick="window.exportExcel('ext-inv-stock')">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                                     <span>엑셀 다운로드</span>
                                 </button>
                             </div>
                         </div>
+                        <div id="ext-inv-group-cards" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; padding:14px 20px; background:var(--bg-secondary); border-bottom:1px solid var(--border-subtle);"></div>
                         <div class="table-wrapper">
                             <table class="data-table" id="ext-inv-table">
-                                <thead>
+                                <thead id="ext-inv-thead">
                                     <tr>
                                         <th>품목명</th>
                                         <th>품목코드</th>
-                                        <th class="text-center">목표수량</th>
-                                        <th class="text-center">추가매입수량</th>
-                                        <th class="text-right">목표금액</th>
+                                        <th class="text-center">2026년 매입수량</th>
+                                        <th class="text-center">2027년 매입수량</th>
+                                        <th class="text-center">별도수량</th>
                                         <th class="text-center">판매수량</th>
                                         <th class="text-right">판매금액</th>
-                                        <th class="text-center">잔여수량</th>
+                                        <th class="text-center">재고수량</th>
                                         <th class="text-center">상태</th>
                                     </tr>
                                 </thead>
@@ -573,9 +583,15 @@
                         <div class="table-header ngs-report-header">
                             <div style="display:flex; flex-direction:column; gap:3px;">
                                 <h3 style="margin:0;">🛒 EXT 매입 현황 (나노엔텍 선매입)</h3>
-                                <span style="font-size:0.76rem; color:var(--text-secondary);">나노엔텍 선매입 전체 내역 (2026년 기초 선매입 + 별도/할인 추가매입 통합 관리)</span>
+                                <span style="font-size:0.76rem; color:var(--text-secondary);">나노엔텍 선매입 전체 내역 (2026년 매입 · 2027년 할인매입 · 별도매입 구분 조회)</span>
                             </div>
-                            <div class="table-actions">
+                            <div class="table-actions" style="flex-wrap:wrap; gap:8px;">
+                                <div class="filter-group" id="ext-inv-purchase-filter">
+                                    <button class="filter-btn active" data-ext-purchase-filter="all">전체</button>
+                                    <button class="filter-btn" data-ext-purchase-filter="pre2026">2026년 매입</button>
+                                    <button class="filter-btn" data-ext-purchase-filter="pre2027">2027년 할인매입</button>
+                                    <button class="filter-btn" data-ext-purchase-filter="separate">별도매입</button>
+                                </div>
                                 <button class="btn-excel-download" onclick="window.exportExcel('ext-inv-add-purchase')">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                                     <span>엑셀 다운로드</span>
@@ -1071,7 +1087,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261222_1525"></script>
+    <script src="app.js?v=20261222_1600"></script>
     <script>
         function toggleDashboardChart(type) {
             const title = document.getElementById('dashboard-chart-title');
