@@ -4644,9 +4644,9 @@
 
         // 3. 잔여수량 및 잔여 재고금액 산출
         const groupTotals = {
-            pre2026: { label: '2026년 선매입', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 },
-            separate: { label: '별도구매', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 },
-            pre2027: { label: '2027년 할인선매입', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 },
+            pre2026: { label: '2026년 매입', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 },
+            separate: { label: '별도수량', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 },
+            pre2027: { label: '2027년 할인매입', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 },
             all: { label: '전체 통합', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 }
         };
 
@@ -4697,9 +4697,9 @@
         if (goalTitleEl) {
             const titleMap = {
                 all: '🎯 EXT 판매 목표 달성 현황 (전체 통합)',
-                pre2026: '🎯 2026년 선매입 판매 목표 달성 현황',
-                separate: '🎯 EXT 별도구매 판매 달성 현황',
-                pre2027: '🎯 2027년 할인선매입 판매 목표 달성 현황'
+                pre2026: '🎯 2026년 매입 판매 목표 달성 현황',
+                separate: '🎯 EXT 별도수량 판매 달성 현황',
+                pre2027: '🎯 2027년 할인매입 판매 목표 달성 현황'
             };
             goalTitleEl.textContent = titleMap[activeTab] || titleMap.all;
         }
@@ -4731,7 +4731,7 @@
         if (groupCardsEl) {
             const cardDefs = [
                 { key: 'pre2026', title: '2026년 매입', accent: '#4f46e5', badge: '2026 선매입 단가' },
-                { key: 'pre2027', title: '2027년 매입', accent: '#059669', badge: '2027 할인매입 단가' },
+                { key: 'pre2027', title: '2027년 할인매입', accent: '#059669', badge: '2027 할인매입 단가' },
                 { key: 'separate', title: '별도수량', accent: '#d97706', badge: '별도·보상·튜브' }
             ];
             groupCardsEl.innerHTML = cardDefs.map(cd => {
@@ -4771,7 +4771,7 @@
             const subMap = {
                 all: '2026년 매입수량 · 2027년 매입수량 · 별도수량을 매입단가 기준으로 구분 집계합니다. (상단 탭 또는 카드 클릭 시 단가별 상세 재고 확인)',
                 pre2026: '2026년 매입 (2025/12/30 선매입 · 1,250,000 / 420,000 / 8,500,000원 단가 기준) 품목별 재고 현황',
-                pre2027: '2027년 매입 (2026/09/28 할인선매입 · 1,000,000 / 336,000 / 6,300,000 / 4,900,000원 할인단가 기준) 품목별 재고 현황',
+                pre2027: '2027년 할인매입 (2026/09/28 할인선매입 · 1,000,000 / 336,000 / 6,300,000 / 4,900,000원 할인단가 기준) 품목별 재고 현황',
                 separate: '별도수량 (별도구매·별도매입·보상판매 및 2026년 매입 초과 소진분) 품목별 재고 현황'
             };
             subtitleEl.textContent = subMap[activeTab] || subMap.all;
