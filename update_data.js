@@ -451,7 +451,10 @@ function processExtInventoryFiles() {
         return [];
     }
 
-    // 1. 추가 선매입 파일 감지 및 병합 (파일명에 '추가' 또는 '선매입' 포함된 모든 파일)
+    // 1. EXT 매입현황 (나노엔텍 선매입.csv가 있으면 원본 그대로 보존, 없을 때만 레거시 병합)
+    if (fs.existsSync(path.join(extDir, '나노엔텍 선매입.csv'))) {
+        console.log(`   ✅ EXT재고관리/나노엔텍 선매입.csv 원본 유지 (자동 병합 덮어쓰기 제외)`);
+    } else {
     const addPurchaseFiles = allFiles.filter(f => (f.includes('추가') || f.includes('선매입')) && (f.endsWith('.csv') || f.endsWith('.xlsx')));
     if (addPurchaseFiles.length > 0) {
         console.log(`   🔎 감지된 추가 선매입 파일 목록: ${addPurchaseFiles.join(', ')}`);
@@ -490,8 +493,8 @@ function processExtInventoryFiles() {
                     const dateNo = String(dateIdx !== -1 ? row[dateIdx] : row[0]).trim().replace(/^\ufeff/, '');
                     if (!dateNo || dateNo.startsWith('총계') || dateNo.startsWith('총합계') || dateNo.startsWith('합계')) continue;
                     const code = String(codeIdx !== -1 ? row[codeIdx] : (row[1] || '')).trim();
-                    if (!code || !isExtItem(code, name)) continue;
                     const name = String(nameIdx !== -1 ? row[nameIdx] : (row[2] || '')).trim();
+                    if (!code || !isExtItem(code, name)) continue;
                     const qty = parseInt(qtyIdx !== -1 ? row[qtyIdx] : (row[3] || '0'), 10) || 0;
                     const price = parseAmount(priceIdx !== -1 ? row[priceIdx] : row[4]);
                     const supply = parseAmount(supplyIdx !== -1 ? row[supplyIdx] : row[5]);
@@ -514,6 +517,7 @@ function processExtInventoryFiles() {
             fs.writeFileSync(path.join(extDir, '추가 선매입.csv'), outLines.join('\n') + '\n', 'utf8');
             console.log(`   ✅ EXT재고관리/추가 선매입.csv 자동 통합 저장 완료: 총 ${sorted.length}건`);
         }
+    }
     }
 
     // 2. 판매현황 파일 감지 및 병합 (우선순위: 판매현황 및 구매단가 > 중간판매현황 > EXT판매현황_11.11 > 기타)

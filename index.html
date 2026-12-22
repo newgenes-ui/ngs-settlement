@@ -568,10 +568,13 @@
                         </div>
                     </div>
 
-                    <!-- 추가매입 현황 테이블 -->
+                    <!-- EXT 매입 현황 테이블 (나노엔텍 선매입) -->
                     <div class="table-card" style="margin-top: 24px;">
-                        <div class="table-header">
-                            <h3>🛒 추가 매입 현황 (기초매입 미반영)</h3>
+                        <div class="table-header ngs-report-header">
+                            <div style="display:flex; flex-direction:column; gap:3px;">
+                                <h3 style="margin:0;">🛒 EXT 매입 현황 (나노엔텍 선매입)</h3>
+                                <span style="font-size:0.76rem; color:var(--text-secondary);">나노엔텍 선매입 전체 내역 (2026년 기초 선매입 + 별도/할인 추가매입 통합 관리)</span>
+                            </div>
                             <div class="table-actions">
                                 <button class="btn-excel-download" onclick="window.exportExcel('ext-inv-add-purchase')">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -585,6 +588,8 @@
                                 <thead>
                                     <tr>
                                         <th>일자-No.</th>
+                                        <th class="text-center">구분</th>
+                                        <th>사양</th>
                                         <th>품목코드</th>
                                         <th>품목명(규격)</th>
                                         <th class="text-center">수량</th>
@@ -1066,7 +1071,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261222_1215"></script>
+    <script src="app.js?v=20261222_1440"></script>
     <script>
         function toggleDashboardChart(type) {
             const title = document.getElementById('dashboard-chart-title');
@@ -1294,7 +1299,7 @@
                         <option value="sales">매출 내역 CSV/엑셀</option>
                         <option value="card">카드매출 내역 CSV/엑셀</option>
                         <option value="purchases">매입 내역 CSV/엑셀</option>
-                        <option value="ext-inv-add-purchase">EXT 추가매입 CSV/엑셀</option>
+                        <option value="ext-inv-add-purchase">EXT 매입현황 (나노엔텍 선매입) CSV/엑셀</option>
                         <option value="ext-inv-sales">EXT 판매현황 CSV/엑셀</option>
                         <option value="ngs-inv-purchase">NGS 매입 내역 CSV/엑셀</option>
                         <option value="ngs-inv-sales">NGS 판매 내역 CSV/엑셀</option>

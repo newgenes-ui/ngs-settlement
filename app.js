@@ -396,7 +396,7 @@
         return items;
     }
 
-    // ===== EXT 재고관리 추가매입 파서 =====
+    // ===== EXT 재고관리 매입현황(나노엔텍 선매입) 파서 =====
     function parseExtInvAddPurchaseCSV(text) {
         if (!text) return [];
         const lines = parseCSVTextIntoLines(text);
@@ -404,22 +404,24 @@
 
         let headerRowIdx = -1;
         let headers = [];
-        for (let r = 0; r < Math.min(lines.length, 5); r++) {
+        for (let r = 0; r < Math.min(lines.length, 6); r++) {
             const parsed = parseCSVLine(lines[r]);
             const joined = parsed.join(',').replace(/\ufeff/g, '');
-            if (joined.includes('일자') || joined.includes('품목코드') || joined.includes('수량')) {
+            if (joined.includes('일자') && (joined.includes('품목코드') || joined.includes('코드') || joined.includes('수량'))) {
                 headerRowIdx = r;
                 headers = parsed.map(h => (h || '').trim().replace(/^\ufeff/, ''));
                 break;
             }
         }
 
-        let dateIdx = -1, codeIdx = -1, nameIdx = -1, qtyIdx = -1;
+        let dateIdx = -1, categoryIdx = -1, specIdx = -1, codeIdx = -1, nameIdx = -1, qtyIdx = -1;
         let unitPriceIdx = -1, supplyIdx = -1, taxIdx = -1, totalIdx = -1;
 
         if (headerRowIdx !== -1) {
             headers.forEach((h, idx) => {
                 if (h.includes('일자')) dateIdx = idx;
+                else if (h === '구분') categoryIdx = idx;
+                else if (h === '사양') specIdx = idx;
                 else if (h.includes('코드')) codeIdx = idx;
                 else if (h.includes('품목명') || h.includes('규격')) nameIdx = idx;
                 else if (h.includes('수량')) qtyIdx = idx;
@@ -437,17 +439,20 @@
             const v = parseCSVLine(lines[i]);
             if (!v || v.length === 0) continue;
             const firstVal = (v[0] || '').trim().replace(/^\ufeff/, '');
-            if (!firstVal || firstVal.startsWith('총합계') || firstVal.startsWith('총계') || firstVal.startsWith('합계')) continue;
+            if (!firstVal || firstVal.startsWith('총합계') || firstVal.startsWith('총계') || firstVal.startsWith('합계') || firstVal.startsWith('회사명')) continue;
 
-            const rawDate = dateIdx !== -1 ? v[dateIdx] : v[0];
-            if (!rawDate) continue;
+            const rawDate = (dateIdx !== -1 ? v[dateIdx] : v[0] || '').trim().replace(/^\ufeff/, '');
+            if (!rawDate || !/^\d{4}[/-]\d{1,2}[/-]\d{1,2}/.test(rawDate)) continue;
+            if (rawDate.includes('오전') || rawDate.includes('오후')) continue;
 
-            const rawCode = codeIdx !== -1 ? v[codeIdx] : v[1];
-            const code = normalizeExtCode(rawCode);
-            if (code === 'AA' || code === 'A') continue;
+            const rawCode = (codeIdx !== -1 ? v[codeIdx] : v[1] || '').trim();
+            const upperCode = rawCode.toUpperCase();
+            if (!rawCode || upperCode === 'AA' || upperCode === 'A') continue;
 
-            const name = (nameIdx !== -1 ? v[nameIdx] : v[2]) || '';
-            const qty = parseInt(qtyIdx !== -1 ? v[qtyIdx] : v[3]) || 0;
+            const category = categoryIdx !== -1 ? (v[categoryIdx] || '').trim() : '';
+            const spec = specIdx !== -1 ? (v[specIdx] || '').trim() : '';
+            const name = (nameIdx !== -1 ? v[nameIdx] : v[2] || '').trim();
+            const qty = parseInt(String(qtyIdx !== -1 ? v[qtyIdx] : v[3] || '0').replace(/,/g, ''), 10) || 0;
             let supplyAmount = supplyIdx !== -1 ? parseAmount(v[supplyIdx]) : parseAmount(v[5]);
             let taxAmount = taxIdx !== -1 ? parseAmount(v[taxIdx]) : parseAmount(v[6]);
             let totalAmount = totalIdx !== -1 ? parseAmount(v[totalIdx]) : parseAmount(v[7]);
@@ -462,7 +467,9 @@
 
             items.push({
                 dateNo: rawDate,
-                code,
+                category,
+                spec,
+                code: rawCode,
                 name,
                 qty,
                 unitPrice,
@@ -931,6 +938,12 @@
                 localStorage.setItem('ext_inv_sales_data_version', EXT_INV_SALES_DATA_VERSION);
             }
             const savedExtInvSales = localStorage.getItem('custom_ext_inv_sales_data');
+            // EXT 매입현황(나노엔텍 선매입) 교체 시 1회성 캐시 초기화용 버전 키
+            const EXT_INV_ADD_PURCHASE_VERSION = '20261222_nanoentek_v1';
+            if (localStorage.getItem('ext_inv_add_purchase_version') !== EXT_INV_ADD_PURCHASE_VERSION) {
+                localStorage.removeItem('custom_ext_inv_add_purchase_data');
+                localStorage.setItem('ext_inv_add_purchase_version', EXT_INV_ADD_PURCHASE_VERSION);
+            }
             const savedExtInvAddPurchase = localStorage.getItem('custom_ext_inv_add_purchase_data');
 
             // NGS 재고관리 서버 CSV/엑셀 교체 시 기존 브라우저 캐시(localStorage) 자동 초기화
@@ -981,27 +994,20 @@
                 })(),
                 (async () => {
                     const candidateFiles = [
-                        `EXT재고관리/추가 선매입.csv?v=${t}`,
-                        `EXT재고관리/추가매입 수정.csv?v=${t}`,
-                        `EXT재고관리/추가매입.csv?v=${t}`
+                        `EXT재고관리/나노엔텍 선매입.csv?v=${t}`
                     ];
-                    let combinedItems = [];
                     for (const f of candidateFiles) {
                         try {
                             const r = await fetch(encodeURI(f));
                             if (r.ok) {
                                 const txt = await r.text();
                                 if (txt && txt.trim().length > 0) {
-                                    const parsed = parseExtInvAddPurchaseCSV(txt);
-                                    parsed.forEach(newItem => {
-                                        combinedItems = combinedItems.filter(item => !(item.dateNo === newItem.dateNo && item.code === newItem.code));
-                                        combinedItems.push(newItem);
-                                    });
+                                    return parseExtInvAddPurchaseCSV(txt);
                                 }
                             }
                         } catch(e) {}
                     }
-                    return combinedItems;
+                    return [];
                 })(),
                 fetchCsvOrExcel([
                     `뉴진스 재고관리/매입수정1.xlsx?v=${t}`,
@@ -1335,27 +1341,25 @@
             }
             state.extInvSalesData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
 
-            // 10. EXT 재고관리 - 추가 매입 데이터 로드 (기초매입 미반영)
+            // 10. EXT 재고관리 - 매입현황 (나노엔텍 선매입) 데이터 로드
             let localAddPurchase = [];
             if (savedExtInvAddPurchase) {
                 try {
-                    localAddPurchase = JSON.parse(savedExtInvAddPurchase);
+                    const parsedLoc = JSON.parse(savedExtInvAddPurchase);
+                    localAddPurchase = Array.isArray(parsedLoc) ? parsedLoc : [];
                 } catch(e) {
                     localAddPurchase = [];
                 }
             }
 
-            if (extInvAddPurchaseItems && Array.isArray(extInvAddPurchaseItems) && extInvAddPurchaseItems.length > 0) {
-                let merged = [...extInvAddPurchaseItems];
-                localAddPurchase.forEach(locItem => {
-                    merged = merged.filter(item => !(item.dateNo === locItem.dateNo && item.code === locItem.code));
-                    merged.push(locItem);
-                });
-                state.extInvAddPurchaseData = merged;
-            } else {
+            if (localAddPurchase.length > 0) {
                 state.extInvAddPurchaseData = localAddPurchase;
+            } else if (extInvAddPurchaseItems && Array.isArray(extInvAddPurchaseItems) && extInvAddPurchaseItems.length > 0) {
+                state.extInvAddPurchaseData = [...extInvAddPurchaseItems];
+            } else {
+                state.extInvAddPurchaseData = [];
             }
-            state.extInvAddPurchaseData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
+            state.extInvAddPurchaseData.sort(compareNgsDateDesc);
 
             // 11. NGS 재고관리 - 매입/판매 데이터 로드
             if (savedNgsInvPurchase) {
@@ -4483,33 +4487,55 @@
             { id: 'EXT50T', code: 'EXT50T', name: 'ExTransfection Tube', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 }
         ];
 
-        // 1. Aggregate purchase (target) data
-        state.extInvPurchaseData.forEach(p => {
-            const normCode = normalizeExtInvCode(p.code);
-            let cat = categories.find(c => c.id === normCode);
-            if (!cat && normCode) {
-                cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
-                categories.push(cat);
-            }
-            if (cat) {
-                cat.initQty += p.qty;
-                cat.initAmount += p.totalAmount;
-            }
-        });
+        // 1. Aggregate purchase data (나노엔텍 선매입 통합 기준 - 중복 합산 방지)
+        const isExtBaseRow = p => ((p.spec || '').trim() === '2026년' || (p.dateNo || '').trim().startsWith('2025/12/30'));
+        const hasUnifiedBaseRows = (state.extInvAddPurchaseData || []).some(isExtBaseRow);
 
-        // 1-2. Aggregate additional purchase data
-        (state.extInvAddPurchaseData || []).forEach(p => {
-            const normCode = normalizeExtInvCode(p.code);
-            let cat = categories.find(c => c.id === normCode);
-            if (!cat && normCode) {
-                cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
-                categories.push(cat);
-            }
-            if (cat) {
-                cat.addQty += (p.qty || 0);
-                cat.addAmount += (p.totalAmount || 0);
-            }
-        });
+        if (hasUnifiedBaseRows) {
+            (state.extInvAddPurchaseData || []).forEach(p => {
+                const normCode = normalizeExtInvCode(p.code);
+                let cat = categories.find(c => c.id === normCode);
+                if (!cat && normCode) {
+                    cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
+                    categories.push(cat);
+                }
+                if (cat) {
+                    if (isExtBaseRow(p)) {
+                        cat.initQty += (p.qty || 0);
+                        cat.initAmount += (p.totalAmount || 0);
+                    } else {
+                        cat.addQty += (p.qty || 0);
+                        cat.addAmount += (p.totalAmount || 0);
+                    }
+                }
+            });
+        } else {
+            state.extInvPurchaseData.forEach(p => {
+                const normCode = normalizeExtInvCode(p.code);
+                let cat = categories.find(c => c.id === normCode);
+                if (!cat && normCode) {
+                    cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
+                    categories.push(cat);
+                }
+                if (cat) {
+                    cat.initQty += p.qty;
+                    cat.initAmount += p.totalAmount;
+                }
+            });
+
+            (state.extInvAddPurchaseData || []).forEach(p => {
+                const normCode = normalizeExtInvCode(p.code);
+                let cat = categories.find(c => c.id === normCode);
+                if (!cat && normCode) {
+                    cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
+                    categories.push(cat);
+                }
+                if (cat) {
+                    cat.addQty += (p.qty || 0);
+                    cat.addAmount += (p.totalAmount || 0);
+                }
+            });
+        }
 
         // 2. Aggregate sales (actual) data
         const filteredSales = getFilteredExtInvSalesData();
@@ -4635,7 +4661,7 @@
         if (data.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="8" class="text-center" style="padding:24px 0; color:var(--text-tertiary); font-weight:500;">등록된 추가 매입 내역이 없습니다. 우측 상단의 "월별 CSV 등록하기" 버튼을 눌러 등록해 주세요.</td>
+                    <td colspan="10" class="text-center" style="padding:24px 0; color:var(--text-tertiary); font-weight:500;">등록된 매입 내역이 없습니다. 우측 상단의 "월별 CSV 등록하기" 버튼을 눌러 등록해 주세요.</td>
                 </tr>
             `;
             if (tfoot) tfoot.innerHTML = '';
@@ -4644,9 +4670,11 @@
 
         tbody.innerHTML = data.map(r => `
             <tr>
-                <td>${(r.dateNo || '').split(' ')[0]}</td>
-                <td style="font-family:monospace;font-size:0.82rem;color:var(--text-secondary);">${r.code || '-'}</td>
-                <td style="font-weight:700; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${r.name || '-'}</td>
+                <td style="white-space:nowrap;">${escapeHtmlNgs(r.dateNo || '-')}</td>
+                <td class="text-center" style="white-space:nowrap;">${escapeHtmlNgs(r.category || '-')}</td>
+                <td style="white-space:nowrap; color:var(--text-secondary);">${escapeHtmlNgs(r.spec || '-')}</td>
+                <td style="font-family:monospace;font-size:0.82rem;color:var(--accent-indigo); white-space:nowrap;">${escapeHtmlNgs(r.code || '-')}</td>
+                <td style="font-weight:600; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtmlNgs(r.name || '')}">${escapeHtmlNgs(r.name || '-')}</td>
                 <td class="text-center" style="font-weight:600;">${(r.qty || 0).toLocaleString()}개</td>
                 <td class="text-right">${r.unitPrice > 0 ? r.unitPrice.toLocaleString() + '원' : '-'}</td>
                 <td class="text-right">${r.supplyAmount > 0 ? r.supplyAmount.toLocaleString() + '원' : '-'}</td>
@@ -4663,7 +4691,7 @@
         if (tfoot) {
             tfoot.innerHTML = `
                 <tr class="total-row">
-                    <td colspan="3" class="text-center">합계</td>
+                    <td colspan="5" class="text-center">합계 (${data.length.toLocaleString()}건)</td>
                     <td class="text-center">${totalQty.toLocaleString()}개</td>
                     <td class="text-right">-</td>
                     <td class="text-right">${totalSupply.toLocaleString()}원</td>
@@ -7827,41 +7855,15 @@
             state.nujenSalesData.sort((a, b) => b.dateNo.localeCompare(a.dateNo));
             localStorage.setItem('custom_nujen_sales_data', JSON.stringify(state.nujenSalesData));
         } else if (type === 'ext-inv-add-purchase') {
-            const newItems = [];
-            let startRow = 1;
-            for (let r = 0; r < Math.min(lines.length, 5); r++) {
-                const headerLine = parseCSVLine(lines[r]);
-                const firstVal = headerLine[0] ? headerLine[0].trim().replace(/^\ufeff/, '') : '';
-                if (firstVal.includes('일자-No.') || firstVal.includes('품목코드')) {
-                    startRow = r + 1;
-                    break;
-                }
-            }
+            const newItems = parseExtInvAddPurchaseCSV(csvText);
 
-            for (let i = startRow; i < lines.length; i++) {
-                const v = parseCSVLine(lines[i]);
-                if (!v[0] || v[0].startsWith('총합계') || v[0].startsWith('총계')) continue;
-                
-                const code = normalizeExtCode(v[1]);
-                newItems.push({
-                    dateNo: v[0],
-                    code: code,
-                    name: v[2] || '',
-                    qty: parseInt(v[3]) || 0,
-                    unitPrice: parseAmount(v[4]),
-                    supplyAmount: parseAmount(v[5]),
-                    taxAmount: parseAmount(v[6]),
-                    totalAmount: parseAmount(v[7]) || (parseAmount(v[5]) + parseAmount(v[6]))
-                });
-            }
-
-            if (newItems.length === 0) throw new Error('등록할 수 있는 EXT 추가매입 행이 없습니다. 양식에 맞춰 업로드해 주세요.');
+            if (newItems.length === 0) throw new Error('등록할 수 있는 EXT 매입현황 행이 없습니다. 양식에 맞춰 업로드해 주세요.');
 
             newItems.forEach(newItem => {
-                state.extInvAddPurchaseData = state.extInvAddPurchaseData.filter(item => !(item.dateNo === newItem.dateNo && item.code === newItem.code));
+                state.extInvAddPurchaseData = state.extInvAddPurchaseData.filter(item => !(item.dateNo === newItem.dateNo && item.code === newItem.code && (item.spec || '') === (newItem.spec || '') && item.qty === newItem.qty && item.supplyAmount === newItem.supplyAmount));
             });
             state.extInvAddPurchaseData = state.extInvAddPurchaseData.concat(newItems);
-            state.extInvAddPurchaseData.sort((a, b) => b.dateNo.localeCompare(a.dateNo));
+            state.extInvAddPurchaseData.sort(compareNgsDateDesc);
             localStorage.setItem('custom_ext_inv_add_purchase_data', JSON.stringify(state.extInvAddPurchaseData));
 
         } else if (type === 'ext-inv-sales') {
@@ -8457,25 +8459,43 @@
             { id: 'EXT50T', code: 'EXT50T', name: 'ExTransfection Tube', initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 }
         ];
 
-        (state.extInvPurchaseData || []).forEach(p => {
-            const normCode = normalizeExtInvCode(p.code);
-            let cat = categories.find(c => c.id === normCode);
-            if (!cat && normCode) {
-                cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
-                categories.push(cat);
-            }
-            if (cat) { cat.initQty += (p.qty || 0); cat.initAmount += (p.totalAmount || 0); }
-        });
+        const isExtBaseRow = p => ((p.spec || '').trim() === '2026년' || (p.dateNo || '').trim().startsWith('2025/12/30'));
+        const hasUnifiedBaseRows = (state.extInvAddPurchaseData || []).some(isExtBaseRow);
 
-        (state.extInvAddPurchaseData || []).forEach(p => {
-            const normCode = normalizeExtInvCode(p.code);
-            let cat = categories.find(c => c.id === normCode);
-            if (!cat && normCode) {
-                cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
-                categories.push(cat);
-            }
-            if (cat) { cat.addQty += (p.qty || 0); cat.addAmount += (p.totalAmount || 0); }
-        });
+        if (hasUnifiedBaseRows) {
+            (state.extInvAddPurchaseData || []).forEach(p => {
+                const normCode = normalizeExtInvCode(p.code);
+                let cat = categories.find(c => c.id === normCode);
+                if (!cat && normCode) {
+                    cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
+                    categories.push(cat);
+                }
+                if (cat) {
+                    if (isExtBaseRow(p)) { cat.initQty += (p.qty || 0); cat.initAmount += (p.totalAmount || 0); }
+                    else { cat.addQty += (p.qty || 0); cat.addAmount += (p.totalAmount || 0); }
+                }
+            });
+        } else {
+            (state.extInvPurchaseData || []).forEach(p => {
+                const normCode = normalizeExtInvCode(p.code);
+                let cat = categories.find(c => c.id === normCode);
+                if (!cat && normCode) {
+                    cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
+                    categories.push(cat);
+                }
+                if (cat) { cat.initQty += (p.qty || 0); cat.initAmount += (p.totalAmount || 0); }
+            });
+
+            (state.extInvAddPurchaseData || []).forEach(p => {
+                const normCode = normalizeExtInvCode(p.code);
+                let cat = categories.find(c => c.id === normCode);
+                if (!cat && normCode) {
+                    cat = { id: normCode, code: p.code || normCode, name: p.name || normCode, initQty: 0, initAmount: 0, addQty: 0, addAmount: 0, soldQty: 0, soldAmount: 0 };
+                    categories.push(cat);
+                }
+                if (cat) { cat.addQty += (p.qty || 0); cat.addAmount += (p.totalAmount || 0); }
+            });
+        }
 
         getFilteredExtInvSalesData().forEach(s => {
             const normCode = normalizeExtInvCode(s.code);
@@ -8501,16 +8521,16 @@
 
     function buildExtInvAddPurchaseSheet() {
         const data = state.extInvAddPurchaseData || [];
-        const aoa = [['일자-No.', '품목코드', '품목명(규격)', '수량', '단가', '공급가액', '부가세', '합계']];
+        const aoa = [['일자-No.', '구분', '사양', '품목코드', '품목명(규격)', '수량', '단가', '공급가액', '부가세', '합계']];
         let totQty = 0, totSup = 0, totTax = 0, totAmt = 0;
         data.forEach(r => {
             totQty += (r.qty || 0);
             totSup += (r.supplyAmount || 0);
             totTax += (r.taxAmount || 0);
             totAmt += (r.totalAmount || 0);
-            aoa.push([(r.dateNo || '').split(' ')[0], r.code || '', r.name || '', r.qty || 0, r.unitPrice || 0, r.supplyAmount || 0, r.taxAmount || 0, r.totalAmount || 0]);
+            aoa.push([r.dateNo || '', r.category || '', r.spec || '', r.code || '', r.name || '', r.qty || 0, r.unitPrice || 0, r.supplyAmount || 0, r.taxAmount || 0, r.totalAmount || 0]);
         });
-        aoa.push([`합계 (${data.length}건)`, '', '', totQty, '', totSup, totTax, totAmt]);
+        aoa.push([`합계 (${data.length}건)`, '', '', '', '', totQty, '', totSup, totTax, totAmt]);
         return createExcelSheet(aoa);
     }
 
