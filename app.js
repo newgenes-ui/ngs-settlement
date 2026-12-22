@@ -265,13 +265,27 @@
         const lines = parseCSVTextIntoLines(text);
         let headerRowIdx = -1;
         let headers = [];
-        for (let r = 0; r < Math.min(lines.length, 5); r++) {
+        for (let r = 0; r < Math.min(lines.length, 10); r++) {
             const parsed = parseCSVLine(lines[r]);
             const joined = parsed.join(',').replace(/\ufeff/g, '');
-            if (joined.includes('일자') || joined.includes('품목코드') || joined.includes('거래처') || joined.includes('합계')) {
+            const hasMultiHeaders =
+                (joined.includes('일자') && (joined.includes('거래처') || joined.includes('품목') || joined.includes('수량'))) ||
+                (joined.includes('품목코드') && joined.includes('수량'));
+            if (hasMultiHeaders) {
                 headerRowIdx = r;
                 headers = parsed.map(h => (h || '').trim().replace(/^\ufeff/, ''));
                 break;
+            }
+        }
+        if (headerRowIdx === -1) {
+            for (let r = 0; r < Math.min(lines.length, 5); r++) {
+                const parsed = parseCSVLine(lines[r]);
+                const joined = parsed.join(',').replace(/\ufeff/g, '');
+                if (joined.includes('일자') || joined.includes('품목코드') || joined.includes('거래처') || joined.includes('합계')) {
+                    headerRowIdx = r;
+                    headers = parsed.map(h => (h || '').trim().replace(/^\ufeff/, ''));
+                    break;
+                }
             }
         }
 
@@ -301,11 +315,11 @@
             const firstVal = (v[0] || '').trim().replace(/^\ufeff/, '');
             if (!firstVal || firstVal.startsWith('총합계') || firstVal.startsWith('총계') || firstVal.startsWith('합계')) continue;
 
-            const rawDate = dateIdx !== -1 ? v[dateIdx] : v[0];
+            const rawDate = String((dateIdx !== -1 ? v[dateIdx] : v[0]) || '').trim().replace(/^\ufeff/, '');
             if (!rawDate) continue;
 
-            const buyer = (buyerIdx !== -1 ? v[buyerIdx] : v[1]) || '';
-            const name = (nameIdx !== -1 ? v[nameIdx] : v[3]) || '';
+            const buyer = String((buyerIdx !== -1 ? v[buyerIdx] : v[1]) || '').trim();
+            const name = String((nameIdx !== -1 ? v[nameIdx] : v[3]) || '').trim();
 
             const rawCode = codeIdx !== -1 ? v[codeIdx] : v[2];
             let code = normalizeExtCode(rawCode);
@@ -324,7 +338,7 @@
                           rawNameLower.includes('starter pack') || 
                           (typeof classifyExtProduct === 'function' && classifyExtProduct(code, rawNameLower) !== null);
             if (!isExt) continue;
-            const qty = parseInt(qtyIdx !== -1 ? v[qtyIdx] : v[4]) || 0;
+            const qty = parseInt(String(qtyIdx !== -1 ? v[qtyIdx] : v[4] || '').replace(/[,\s]/g, ''), 10) || 0;
 
             let supplyAmount = supplyIdx !== -1 ? parseAmount(v[supplyIdx]) : 0;
             let taxAmount = taxIdx !== -1 ? parseAmount(v[taxIdx]) : 0;
@@ -717,6 +731,12 @@
             const savedExtSales = localStorage.getItem('custom_ext_sales_data');
             const savedNujenPurchase = localStorage.getItem('custom_nujen_purchase_data');
             const savedNujenSales = localStorage.getItem('custom_nujen_sales_data');
+            // EXT 판매현황 서버 CSV 교체 시 1회성 캐시 초기화용 버전 키
+            const EXT_INV_SALES_DATA_VERSION = '20261222_rev1';
+            if (localStorage.getItem('ext_inv_sales_data_version') !== EXT_INV_SALES_DATA_VERSION) {
+                localStorage.removeItem('custom_ext_inv_sales_data');
+                localStorage.setItem('ext_inv_sales_data_version', EXT_INV_SALES_DATA_VERSION);
+            }
             const savedExtInvSales = localStorage.getItem('custom_ext_inv_sales_data');
             const savedExtInvAddPurchase = localStorage.getItem('custom_ext_inv_add_purchase_data');
 
@@ -1088,14 +1108,22 @@
                 }
             }
 
-            // 9. EXT 재고관리 - 판매현황(실적) 데이터 로드 (기존 캐시 삭제 및 판매현황 및 구매단가 데이터로 완전 교체)
+            // 9. EXT 재고관리 - 판매현황(실적) 데이터 로드
             let serverSalesItems = [];
             if (extInvSalesText) {
                 serverSalesItems = parseExtInvSalesCSV(extInvSalesText);
             }
 
-            localStorage.removeItem('custom_ext_inv_sales_data');
-            state.extInvSalesData = serverSalesItems;
+            if (savedExtInvSales) {
+                try {
+                    const parsedSaved = JSON.parse(savedExtInvSales);
+                    state.extInvSalesData = Array.isArray(parsedSaved) ? parsedSaved : serverSalesItems;
+                } catch(e) {
+                    state.extInvSalesData = serverSalesItems;
+                }
+            } else {
+                state.extInvSalesData = serverSalesItems;
+            }
             state.extInvSalesData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
 
             // 10. EXT 재고관리 - 추가 매입 데이터 로드 (기초매입 미반영)
@@ -6787,10 +6815,12 @@
             if (newItems.length === 0) throw new Error('등록할 수 있는 EXT 판매현황 행이 없습니다. 양식에 맞춰 업로드해 주세요.');
 
             newItems.forEach(newItem => {
-                state.extInvSalesData = state.extInvSalesData.filter(item => !(item.dateNo === newItem.dateNo && item.code === newItem.code));
+                const newDateNo = (newItem.dateNo || '').trim();
+                const newCode = normalizeExtCode(newItem.code);
+                state.extInvSalesData = state.extInvSalesData.filter(item => !((item.dateNo || '').trim() === newDateNo && normalizeExtCode(item.code) === newCode));
             });
             state.extInvSalesData = state.extInvSalesData.concat(newItems);
-            state.extInvSalesData.sort((a, b) => b.dateNo.localeCompare(a.dateNo));
+            state.extInvSalesData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
             localStorage.setItem('custom_ext_inv_sales_data', JSON.stringify(state.extInvSalesData));
         } else if (type === 'ngs-inv-purchase') {
             const newItems = parseNgsInvPurchaseCSV(csvText);
