@@ -297,7 +297,7 @@
         }
 
         let dateIdx = -1, buyerIdx = -1, codeIdx = -1, nameIdx = -1, qtyIdx = -1;
-        let unitPriceIdx = -1, supplyIdx = -1, taxIdx = -1, totalIdx = -1;
+        let unitPriceIdx = -1, supplyIdx = -1, taxIdx = -1, totalIdx = -1, purchaseGroupIdx = -1;
 
         if (headerRowIdx !== -1) {
             headers.forEach((h, idx) => {
@@ -306,6 +306,7 @@
                 else if (h.includes('코드')) codeIdx = idx;
                 else if (h.includes('품목명') || h.includes('규격')) nameIdx = idx;
                 else if (h.includes('수량')) qtyIdx = idx;
+                else if (h.includes('매입구분')) purchaseGroupIdx = idx;
                 else if (h.includes('단가')) unitPriceIdx = idx;
                 else if (h.includes('공급가')) supplyIdx = idx;
                 else if (h.includes('부가세') || h.includes('세액')) taxIdx = idx;
@@ -345,7 +346,10 @@
                           rawNameLower.includes('starter pack') || 
                           (typeof classifyExtProduct === 'function' && classifyExtProduct(code, rawNameLower) !== null);
             if (!isExt) continue;
-            const qty = parseInt(String(qtyIdx !== -1 ? v[qtyIdx] : v[4] || '').replace(/[,\s]/g, ''), 10) || 0;
+            const rawQty = parseInt(String(qtyIdx !== -1 ? v[qtyIdx] : v[4] || '').replace(/[,\s]/g, ''), 10) || 0;
+            const purchaseGroup = purchaseGroupIdx !== -1 ? String(v[purchaseGroupIdx] || '').trim() : '';
+            // 일괄청구(외 2종) 행은 매출액만 반영하고 실물 출고수량 중복 차감 방지
+            const qty = (name.includes('외 2종') && purchaseGroupIdx === -1) ? 0 : rawQty;
 
             let supplyAmount = supplyIdx !== -1 ? parseAmount(v[supplyIdx]) : 0;
             let taxAmount = taxIdx !== -1 ? parseAmount(v[taxIdx]) : 0;
@@ -391,7 +395,8 @@
                 unitPrice,
                 supplyAmount,
                 taxAmount,
-                totalAmount
+                totalAmount,
+                purchaseGroup
             });
         }
 
@@ -933,8 +938,8 @@
             const savedExtSales = localStorage.getItem('custom_ext_sales_data');
             const savedNujenPurchase = localStorage.getItem('custom_nujen_purchase_data');
             const savedNujenSales = localStorage.getItem('custom_nujen_sales_data');
-            // EXT 판매현황 서버 CSV 교체 시 1회성 캐시 초기화용 버전 키
-            const EXT_INV_SALES_DATA_VERSION = '20261222_rev1';
+            // EXT 판매현황 서버 CSV 교체(판매단가 기준 전환) 시 1회성 캐시 초기화용 버전 키
+            const EXT_INV_SALES_DATA_VERSION = '20261222_saleprice_v2';
             if (localStorage.getItem('ext_inv_sales_data_version') !== EXT_INV_SALES_DATA_VERSION) {
                 localStorage.removeItem('custom_ext_inv_sales_data');
                 localStorage.setItem('ext_inv_sales_data_version', EXT_INV_SALES_DATA_VERSION);
@@ -979,6 +984,7 @@
                 fetch(encodeURI(`EXT재고관리/EXT 기초매입 신규.csv?v=${t}`)).then(r => r.ok ? r.text() : null).catch(() => null),
                 (async () => {
                     const candidateFiles = [
+                        `EXT재고관리/EXT_판매현황_판매단가.csv?v=${t}`,
                         `EXT재고관리/판매현황 및 구매단가.csv?v=${t}`,
                         `EXT재고관리/판매현황_수정.csv?v=${t}`,
                         `EXT재고관리/판매현황.csv?v=${t}`
@@ -4511,8 +4517,12 @@
             buyAmount: 0,
             unitPrice: 0,
             soldQty: 0,
+            soldSupply: 0,
             soldAmount: 0,
+            cogsSupply: 0,
+            cogsAmount: 0,
             stockQty: 0,
+            stockSupply: 0,
             stockValue: 0
         });
 
@@ -4586,25 +4596,41 @@
         // 시간순(오래된 순)으로 처리해 FIFO 이월을 정확히 반영
         const salesAsc = [...filteredSales].sort((a, b) => (a.dateNo || '').localeCompare(b.dateNo || ''));
 
-        const allocateSaleToOrder = (cat, qty, amount, order) => {
-            if (qty <= 0) return;
+        const allocateSaleToOrder = (cat, qty, supplyAmt, totalAmt, order) => {
+            if (qty <= 0) {
+                // 일괄청구(수량 0) 행은 매출액만 대상 그룹에 귀속
+                if (totalAmt > 0 || supplyAmt > 0) {
+                    const b = cat.groups[order[0]];
+                    if (b) {
+                        b.soldSupply += supplyAmt;
+                        b.soldAmount += totalAmt;
+                    }
+                }
+                return;
+            }
             let remQty = qty;
-            let remAmt = amount;
+            let remSup = supplyAmt;
+            let remAmt = totalAmt;
             for (let i = 0; i < order.length; i++) {
                 const g = order[i];
                 const b = cat.groups[g];
                 const avail = Math.max(b.buyQty - b.soldQty, 0);
                 if (i === order.length - 1) {
                     b.soldQty += remQty;
+                    b.soldSupply += remSup;
                     b.soldAmount += remAmt;
                     remQty = 0;
+                    remSup = 0;
                     remAmt = 0;
                 } else if (avail > 0) {
                     const take = Math.min(remQty, avail);
-                    const takeAmt = take === remQty ? remAmt : Math.round((amount * take) / qty);
+                    const takeSup = take === remQty ? remSup : Math.round((supplyAmt * take) / qty);
+                    const takeAmt = take === remQty ? remAmt : Math.round((totalAmt * take) / qty);
                     b.soldQty += take;
+                    b.soldSupply += takeSup;
                     b.soldAmount += takeAmt;
                     remQty -= take;
+                    remSup -= takeSup;
                     remAmt -= takeAmt;
                     if (remQty <= 0) break;
                 }
@@ -4618,20 +4644,27 @@
             if (!cat) return;
 
             const qty = s.qty || 0;
+            const sup = s.supplyAmount || 0;
             const amt = s.totalAmount || 0;
             const saleUnitPrice = s.unitPrice || 0;
+            const pg = (s.purchaseGroup || '').trim();
             const p26Price = cat.groups.pre2026.unitPrice || 0;
             const p27Price = cat.groups.pre2027.unitPrice || 0;
 
             let order = ['pre2026', 'separate', 'pre2027'];
-            if (normCode === 'EXT50T' || normCode === 'EXT1000S(보상)') {
+            if (pg.includes('2027')) {
+                order = ['pre2027', 'pre2026', 'separate'];
+            } else if (pg.includes('별도')) {
+                order = ['separate', 'pre2026', 'pre2027'];
+            } else if (pg.includes('2026')) {
+                order = ['pre2026', 'separate', 'pre2027'];
+            } else if (normCode === 'EXT50T' || normCode === 'EXT1000S(보상)') {
                 order = ['separate'];
             } else if (normCode === 'EXT1000') {
                 order = ['pre2027'];
             } else if (normCode === 'EXT1000S(Demo)') {
                 order = ['pre2026'];
             } else if (saleUnitPrice > 0 && p27Price > 0 && saleUnitPrice === p27Price && saleUnitPrice !== p26Price) {
-                // 2027년 할인선매입 단가(예: 1,000,000 / 336,000 / 6,300,000)로 출고된 건은 2027 할인선매입에서 직접 차감
                 order = ['pre2027', 'pre2026', 'separate'];
             } else if (cat.groups.pre2026.buyQty === 0 && cat.groups.separate.buyQty > 0) {
                 order = ['separate', 'pre2027'];
@@ -4639,45 +4672,85 @@
                 order = ['pre2027'];
             }
 
-            allocateSaleToOrder(cat, qty, amt, order);
+            allocateSaleToOrder(cat, qty, sup, amt, order);
         });
 
-        // 3. 잔여수량 및 잔여 재고금액 산출
+        // 3. 잔여수량, 추정 판매원가(COGS), 매출총이익 및 재고평가액 산출
+        const makeTotal = label => ({
+            label,
+            buyQty: 0,
+            buySupply: 0,
+            buyAmount: 0,
+            soldQty: 0,
+            soldSupply: 0,
+            soldAmount: 0,
+            cogsSupply: 0,
+            cogsAmount: 0,
+            grossProfitSupply: 0,
+            grossProfitAmount: 0,
+            stockQty: 0,
+            stockSupply: 0,
+            stockValue: 0
+        });
         const groupTotals = {
-            pre2026: { label: '2026년 매입', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 },
-            separate: { label: '별도수량', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 },
-            pre2027: { label: '2027년 할인매입', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 },
-            all: { label: '전체 통합', buyQty: 0, buyAmount: 0, soldQty: 0, soldAmount: 0, stockQty: 0, stockValue: 0 }
+            pre2026: makeTotal('2026년 매입'),
+            separate: makeTotal('별도수량'),
+            pre2027: makeTotal('2027년 할인매입'),
+            all: makeTotal('전체 통합')
         };
 
         categories.forEach(cat => {
             ['pre2026', 'separate', 'pre2027'].forEach(g => {
                 const b = cat.groups[g];
                 b.stockQty = Math.max(b.buyQty - b.soldQty, 0);
+                const avgSupUnit = b.buyQty > 0 ? (b.buySupply / b.buyQty) : 0;
                 const avgVatUnit = b.buyQty > 0 ? (b.buyAmount / b.buyQty) : 0;
+                b.cogsSupply = b.soldQty > 0 ? Math.round(b.soldQty * avgSupUnit) : 0;
+                b.cogsAmount = b.soldQty > 0 ? Math.round(b.soldQty * avgVatUnit) : 0;
+                b.stockSupply = b.stockQty > 0 ? Math.round(b.stockQty * avgSupUnit) : 0;
                 b.stockValue = b.stockQty > 0 ? Math.round(b.stockQty * avgVatUnit) : 0;
 
                 groupTotals[g].buyQty += b.buyQty;
+                groupTotals[g].buySupply += b.buySupply;
                 groupTotals[g].buyAmount += b.buyAmount;
                 groupTotals[g].soldQty += b.soldQty;
+                groupTotals[g].soldSupply += b.soldSupply;
                 groupTotals[g].soldAmount += b.soldAmount;
+                groupTotals[g].cogsSupply += b.cogsSupply;
+                groupTotals[g].cogsAmount += b.cogsAmount;
                 groupTotals[g].stockQty += b.stockQty;
+                groupTotals[g].stockSupply += b.stockSupply;
                 groupTotals[g].stockValue += b.stockValue;
             });
 
             cat.totalBuyQty = cat.groups.pre2026.buyQty + cat.groups.separate.buyQty + cat.groups.pre2027.buyQty;
+            cat.totalBuySupply = cat.groups.pre2026.buySupply + cat.groups.separate.buySupply + cat.groups.pre2027.buySupply;
             cat.totalBuyAmount = cat.groups.pre2026.buyAmount + cat.groups.separate.buyAmount + cat.groups.pre2027.buyAmount;
             cat.totalSoldQty = cat.groups.pre2026.soldQty + cat.groups.separate.soldQty + cat.groups.pre2027.soldQty;
+            cat.totalSoldSupply = cat.groups.pre2026.soldSupply + cat.groups.separate.soldSupply + cat.groups.pre2027.soldSupply;
             cat.totalSoldAmount = cat.groups.pre2026.soldAmount + cat.groups.separate.soldAmount + cat.groups.pre2027.soldAmount;
+            cat.totalCogsSupply = cat.groups.pre2026.cogsSupply + cat.groups.separate.cogsSupply + cat.groups.pre2027.cogsSupply;
+            cat.totalCogsAmount = cat.groups.pre2026.cogsAmount + cat.groups.separate.cogsAmount + cat.groups.pre2027.cogsAmount;
             cat.totalStockQty = cat.groups.pre2026.stockQty + cat.groups.separate.stockQty + cat.groups.pre2027.stockQty;
+            cat.totalStockSupply = cat.groups.pre2026.stockSupply + cat.groups.separate.stockSupply + cat.groups.pre2027.stockSupply;
             cat.totalStockValue = cat.groups.pre2026.stockValue + cat.groups.separate.stockValue + cat.groups.pre2027.stockValue;
 
             groupTotals.all.buyQty += cat.totalBuyQty;
+            groupTotals.all.buySupply += cat.totalBuySupply;
             groupTotals.all.buyAmount += cat.totalBuyAmount;
             groupTotals.all.soldQty += cat.totalSoldQty;
+            groupTotals.all.soldSupply += cat.totalSoldSupply;
             groupTotals.all.soldAmount += cat.totalSoldAmount;
+            groupTotals.all.cogsSupply += cat.totalCogsSupply;
+            groupTotals.all.cogsAmount += cat.totalCogsAmount;
             groupTotals.all.stockQty += cat.totalStockQty;
+            groupTotals.all.stockSupply += cat.totalStockSupply;
             groupTotals.all.stockValue += cat.totalStockValue;
+        });
+
+        ['pre2026', 'separate', 'pre2027', 'all'].forEach(g => {
+            groupTotals[g].grossProfitSupply = groupTotals[g].soldSupply - groupTotals[g].cogsSupply;
+            groupTotals[g].grossProfitAmount = groupTotals[g].soldAmount - groupTotals[g].cogsAmount;
         });
 
         return { categories, groupTotals, filteredSales };
@@ -4692,39 +4765,47 @@
         const { categories, groupTotals } = computeExtInventoryModel();
         const activeSummary = groupTotals[activeTab] || groupTotals.all;
 
-        // 1. 상단 목표달성 게이지 업데이트 (선택 탭 연동)
-        const goalTitleEl = document.getElementById('ext-inv-goal-title');
-        if (goalTitleEl) {
-            const titleMap = {
-                all: '🎯 EXT 판매 목표 달성 현황 (전체 통합)',
-                pre2026: '🎯 2026년 매입 판매 목표 달성 현황',
-                separate: '🎯 EXT 별도수량 판매 달성 현황',
-                pre2027: '🎯 2027년 할인매입 판매 목표 달성 현황'
-            };
-            goalTitleEl.textContent = titleMap[activeTab] || titleMap.all;
+        // 1. 상단 4개 KPI 요약 카드 (총 매입 · 판매 매출 · 매출총이익 · 재고평가액)
+        const summaryContainer = document.getElementById('ext-inv-summary-cards');
+        if (summaryContainer) {
+            const tabLabel = activeSummary.label || '전체 통합';
+            const buyTax = activeSummary.buyAmount - activeSummary.buySupply;
+            const soldTax = activeSummary.soldAmount - activeSummary.soldSupply;
+            const gpAmt = activeSummary.grossProfitAmount;
+            const gpSup = activeSummary.grossProfitSupply;
+            const marginRate = activeSummary.soldAmount > 0 ? ((gpAmt / activeSummary.soldAmount) * 100).toFixed(1) : '0.0';
+
+            summaryContainer.innerHTML = [
+                createSummaryCard(
+                    'indigo',
+                    ICONS.purchase,
+                    `총 매입액 (${tabLabel})`,
+                    formatCurrency(activeSummary.buyAmount),
+                    `공급가 ${formatCurrency(activeSummary.buySupply)} · 세액 ${formatCurrency(buyTax)} · ${activeSummary.buyQty.toLocaleString()}개`
+                ),
+                createSummaryCard(
+                    'blue',
+                    ICONS.sales,
+                    `판매 매출액 (${tabLabel})`,
+                    formatCurrency(activeSummary.soldAmount),
+                    `공급가 ${formatCurrency(activeSummary.soldSupply)} · 세액 ${formatCurrency(soldTax)} · ${activeSummary.soldQty.toLocaleString()}개`
+                ),
+                createSummaryCard(
+                    gpAmt >= 0 ? 'emerald' : 'rose',
+                    ICONS.profit,
+                    `매출총이익 (${tabLabel})`,
+                    `${gpAmt >= 0 ? '' : '-'}${formatCurrency(Math.abs(gpAmt))}`,
+                    `마진율 ${marginRate}% · 추정원가 ${formatCurrency(activeSummary.cogsAmount)} · 공급가 이익 ${gpSup >= 0 ? '' : '-'}${formatCurrency(Math.abs(gpSup))}`
+                ),
+                createSummaryCard(
+                    'amber',
+                    ICONS.count,
+                    `재고평가액 (${tabLabel})`,
+                    formatCurrency(activeSummary.stockValue),
+                    `잔여 ${activeSummary.stockQty.toLocaleString()}개 · 공급가 기준 ${formatCurrency(activeSummary.stockSupply)}`
+                )
+            ].join('');
         }
-
-        const totalTargetAmount = activeSummary.buyAmount;
-        const totalSoldAmount = activeSummary.soldAmount;
-        const totalRemainAmount = totalTargetAmount - totalSoldAmount;
-        const achievementRate = totalTargetAmount > 0 ? ((totalSoldAmount / totalTargetAmount) * 100) : 0;
-
-        const gaugeFill = document.getElementById('ext-inv-gauge-fill');
-        const gaugePercent = document.getElementById('ext-inv-gauge-percent');
-        const targetAmountEl = document.getElementById('ext-inv-target-amount');
-        const actualAmountEl = document.getElementById('ext-inv-actual-amount');
-        const remainAmountEl = document.getElementById('ext-inv-remain-amount');
-
-        if (gaugeFill) {
-            const displayWidth = Math.min(achievementRate, 100);
-            gaugeFill.style.width = displayWidth + '%';
-            gaugeFill.classList.add('animate');
-            gaugeFill.classList.toggle('gauge-over', achievementRate >= 100);
-        }
-        if (gaugePercent) gaugePercent.textContent = achievementRate.toFixed(1);
-        if (targetAmountEl) targetAmountEl.textContent = totalTargetAmount.toLocaleString() + '원';
-        if (actualAmountEl) actualAmountEl.textContent = totalSoldAmount.toLocaleString() + '원';
-        if (remainAmountEl) remainAmountEl.textContent = totalRemainAmount.toLocaleString() + '원';
 
         // 2. 3개 재고 그룹 요약 미니카드 바 렌더링
         const groupCardsEl = document.getElementById('ext-inv-group-cards');
@@ -6885,7 +6966,7 @@
             'purchases': ['매입 내역', '세금계산서 기반 매입 세부내역을 확인합니다.'],
             'vat': ['부가세 신고', '2026년 상반기 부가가치세 신고를 위한 세금계산서 및 신용카드 매입 집계 현황입니다.'],
             'fixed-expenses': ['고정지출 관리', '인건비, 사무실비용, 고정 거래처 지출 내역입니다.'],
-            'ext-inventory': ['EXT 재고관리', '2026년 EXT 판매 목표 대비 실적 현황 및 품목별 재고관리입니다.'],
+            'ext-inventory': ['EXT 재고관리', 'EXT 품목별 재고현황, 판매단가 기준 매출·매출총이익 및 나노엔텍 선매입 현황입니다.'],
             'ngs-inventory': ['NGS 재고관리', '매입·판매 내역 기반 NGS 품목별 재고현황 및 연·분기·월 결산 보고서입니다.'],
             'twist-settlement': ['TWIST 결산', 'TWIST(주식회사 엑소젠) 매입·판매 내역 기반 연도별·분기별·월별 결산 보고서입니다.']
         };
@@ -8176,7 +8257,7 @@
             newItems.forEach(newItem => {
                 const newDateNo = (newItem.dateNo || '').trim();
                 const newCode = normalizeExtCode(newItem.code);
-                state.extInvSalesData = state.extInvSalesData.filter(item => !((item.dateNo || '').trim() === newDateNo && normalizeExtCode(item.code) === newCode));
+                state.extInvSalesData = state.extInvSalesData.filter(item => !((item.dateNo || '').trim() === newDateNo && normalizeExtCode(item.code) === newCode && (item.qty || 0) === (newItem.qty || 0) && (item.supplyAmount || 0) === (newItem.supplyAmount || 0)));
             });
             state.extInvSalesData = state.extInvSalesData.concat(newItems);
             state.extInvSalesData.sort((a, b) => (b.dateNo || '').localeCompare(a.dateNo || ''));
@@ -8822,7 +8903,7 @@
                 (r.code && r.code.toLowerCase().includes(searchTerm)))
             : data;
 
-        const aoa = [['일자', '거래처명', '품목코드', '품목명', '수량', '매입단가', '합계금액', '공급가액', '세액']];
+        const aoa = [['일자', '거래처명', '품목코드', '품목명', '수량', '판매단가', '합계금액', '공급가액', '세액']];
         let totQty = 0, totAmt = 0, totSup = 0, totTax = 0;
         filtered.forEach(r => {
             totQty += (r.qty || 0); totAmt += (r.totalAmount || 0); totSup += (r.supplyAmount || 0); totTax += (r.taxAmount || 0);

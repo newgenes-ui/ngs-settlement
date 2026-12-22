@@ -505,36 +505,8 @@
 
                 <!-- EXT Inventory View -->
                 <div class="view" id="view-ext-inventory">
-                    <!-- 목표달성 게이지 섹션 -->
-                    <div class="goal-section">
-                        <h2 class="goal-title" id="ext-inv-goal-title">🎯 EXT 판매 목표 달성 현황 (전체 통합)</h2>
-                        <div class="goal-content">
-                            <div class="goal-gauge-area">
-                                <div class="goal-gauge-container">
-                                    <div class="goal-gauge-bar">
-                                        <div class="goal-gauge-fill" id="ext-inv-gauge-fill" style="width: 0%"></div>
-                                    </div>
-                                    <div class="goal-gauge-label">
-                                        <span id="ext-inv-gauge-percent">0</span>% 달성
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="goal-stats">
-                                <div class="goal-stat-card target">
-                                    <div class="goal-stat-label">🎯 목표금액</div>
-                                    <div class="goal-stat-value" id="ext-inv-target-amount">0원</div>
-                                </div>
-                                <div class="goal-stat-card actual">
-                                    <div class="goal-stat-label">📊 현재실적</div>
-                                    <div class="goal-stat-value" id="ext-inv-actual-amount">0원</div>
-                                </div>
-                                <div class="goal-stat-card remain">
-                                    <div class="goal-stat-label">⚖️ 잔여금액</div>
-                                    <div class="goal-stat-value" id="ext-inv-remain-amount">0원</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+                    <!-- 상단 KPI 요약 카드 (총 매입 · 판매 매출 · 매출총이익 · 재고평가액) -->
+                    <div class="summary-cards" id="ext-inv-summary-cards"></div>
 
                     <!-- 재고현황 테이블 -->
                     <div class="table-card">
@@ -582,8 +554,8 @@
                     <div class="table-card" style="margin-top: 24px;">
                         <div class="table-header">
                             <div style="display:flex; flex-direction:column; gap:3px;">
-                                <h3 style="margin:0;">📋 판매현황 리스트 <span style="font-size:0.75rem; font-weight:600; color:var(--accent-indigo); background:rgba(99,102,241,0.1); padding:2px 8px; border-radius:999px; margin-left:6px; vertical-align:middle;">매입단가 기준</span></h3>
-                                <span style="font-size:0.76rem; color:var(--text-secondary);">판매 목표달성 현황의 목표금액(매입가 기준)과 동일하게 매입단가로 집계됩니다.</span>
+                                <h3 style="margin:0;">📋 판매현황 리스트 <span style="font-size:0.75rem; font-weight:600; color:var(--accent-indigo); background:rgba(99,102,241,0.1); padding:2px 8px; border-radius:999px; margin-left:6px; vertical-align:middle;">판매단가 기준</span></h3>
+                                <span style="font-size:0.76rem; color:var(--text-secondary);">실제 판매단가(거래명세서·세금계산서 기준)로 매출액 및 매출총이익이 집계됩니다.</span>
                             </div>
                             <div class="table-actions">
                                 <button class="btn-excel-download" onclick="window.exportExcel('ext-inv-sales')">
@@ -606,7 +578,7 @@
                                         <th>품목코드</th>
                                         <th>품목명</th>
                                         <th class="text-center">수량</th>
-                                        <th class="text-right">매입단가</th>
+                                        <th class="text-right">판매단가</th>
                                         <th class="text-right">합계금액</th>
                                         <th class="text-right">공급가액</th>
                                         <th class="text-right">세액</th>
@@ -1087,7 +1059,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261222_1625"></script>
+    <script src="app.js?v=20261222_1720"></script>
     <script>
         function toggleDashboardChart(type) {
             const title = document.getElementById('dashboard-chart-title');

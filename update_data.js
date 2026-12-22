@@ -530,7 +530,7 @@ function processExtInventoryFiles() {
         return false;
     }
 
-    let salesFiles = allFiles.filter(f => f.includes('판매') && (f.endsWith('.csv') || f.endsWith('.xlsx')) && !f.includes('기초') && f !== '판매현황_수정.csv');
+    let salesFiles = allFiles.filter(f => f.includes('판매') && (f.endsWith('.csv') || f.endsWith('.xlsx')) && !f.includes('기초') && f !== '판매현황_수정.csv' && f !== 'EXT_판매현황_판매단가.csv');
     if (salesFiles.some(f => f.includes('판매현황 및 구매단가'))) {
         salesFiles = salesFiles.filter(f => f.includes('판매현황 및 구매단가'));
     } else if (salesFiles.some(f => f.includes('중간판매현황'))) {
