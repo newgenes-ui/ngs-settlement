@@ -75,6 +75,10 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
                         <span>NGS 재고관리</span>
                     </a>
+                    <a href="#" class="nav-item" data-view="twist-settlement" id="nav-twist-settlement">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+                        <span>TWIST 결산</span>
+                    </a>
                 </div>
                 <div class="nav-section">
                     <span class="nav-label">회계관리</span>
@@ -827,6 +831,192 @@
                         <div class="table-footer" id="ngs-inv-purchase-footer"></div>
                     </div>
                 </div>
+
+                <!-- TWIST Settlement View (TWIST 결산 보고서) -->
+                <div class="view" id="view-twist-settlement">
+                    <!-- 상단 KPI 요약 카드 -->
+                    <div class="summary-cards" id="twist-summary-cards"></div>
+
+                    <!-- 연도별 / 분기별 / 월별 결산 보고서 -->
+                    <div class="table-card" style="margin-bottom: 24px;">
+                        <div class="table-header ngs-report-header">
+                            <div style="display:flex; flex-direction:column; gap:4px;">
+                                <h3 style="margin:0; font-size:1.15rem; font-weight:800; color:var(--text-primary);">🧬 TWIST 연도별·분기별·월별 결산 보고서</h3>
+                                <span style="font-size:0.78rem; color:var(--text-secondary);" id="twist-report-subtitle">TWIST(주식회사 엑소젠) 기간별 매입·판매·매출이익 결산 집계</span>
+                            </div>
+                            <div class="ngs-report-controls">
+                                <div class="filter-group" id="twist-report-period-tabs">
+                                    <button class="filter-btn active" data-twist-granularity="yearly">연도별</button>
+                                    <button class="filter-btn" data-twist-granularity="quarterly">분기별</button>
+                                    <button class="filter-btn" data-twist-granularity="monthly">월별</button>
+                                </div>
+                                <select id="twist-report-year-filter" class="sub-period-select" style="min-width:108px;">
+                                    <option value="all">전체 연도</option>
+                                </select>
+                                <div class="filter-group" id="twist-report-basis-tabs">
+                                    <button class="filter-btn active" data-twist-basis="supply">공급가액</button>
+                                    <button class="filter-btn" data-twist-basis="total">합계(VAT)</button>
+                                </div>
+                                <button class="btn-excel-download" onclick="window.exportExcel('twist-report')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 결산 추이 그래프 -->
+                        <div class="chart-container" style="padding: 20px 24px 12px; background: var(--bg-card); border-bottom: 1px solid var(--border-subtle);">
+                            <div style="width: 100%; height: 320px;">
+                                <canvas id="twist-report-chart"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- 결산 보고서 테이블 -->
+                        <div class="table-wrapper" style="max-height: none;">
+                            <table class="data-table" id="twist-report-table">
+                                <thead>
+                                    <tr>
+                                        <th>기간</th>
+                                        <th class="text-center">매입 건수</th>
+                                        <th class="text-right">매입 공급가액</th>
+                                        <th class="text-right">매입 부가세</th>
+                                        <th class="text-right">매입 합계(VAT)</th>
+                                        <th class="text-center">판매 건수</th>
+                                        <th class="text-right">판매 공급가액</th>
+                                        <th class="text-right">판매 부가세</th>
+                                        <th class="text-right">판매 합계(VAT)</th>
+                                        <th class="text-right" id="twist-report-profit-th">매출이익 (공급가 기준)</th>
+                                        <th class="text-right">마진율</th>
+                                        <th class="text-center">수지 상태</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="twist-report-tbody"></tbody>
+                                <tfoot id="twist-report-tfoot" style="font-weight:bold; background:var(--bg-secondary);"></tfoot>
+                            </table>
+                        </div>
+                        <div class="table-footer" id="twist-report-footer"></div>
+                    </div>
+
+                    <!-- 거래처별 TWIST 판매 현황 -->
+                    <div class="table-card" style="margin-bottom: 24px;">
+                        <div class="table-header ngs-report-header">
+                            <div style="display:flex; flex-direction:column; gap:4px;">
+                                <h3 style="margin:0;">🏢 TWIST 거래처별 판매 현황</h3>
+                                <span style="font-size:0.78rem; color:var(--text-secondary);">선택 기간 기준 거래처별 판매 건수, 매출액 및 매출 비중 집계</span>
+                            </div>
+                            <div class="table-actions" style="flex-wrap:wrap; gap:8px;">
+                                <div class="search-box">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                                    <input type="text" id="twist-buyer-search" placeholder="거래처명 검색...">
+                                </div>
+                                <button class="btn-excel-download" onclick="window.exportExcel('twist-buyers')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="table-wrapper" style="max-height: 440px;">
+                            <table class="data-table" id="twist-buyer-table">
+                                <thead>
+                                    <tr>
+                                        <th class="text-center" style="width:60px;">순위</th>
+                                        <th>거래처명</th>
+                                        <th class="text-center">판매 건수</th>
+                                        <th class="text-right">공급가액</th>
+                                        <th class="text-right">부가세</th>
+                                        <th class="text-right">합계금액</th>
+                                        <th class="text-right">매출 비중</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="twist-buyer-tbody"></tbody>
+                                <tfoot id="twist-buyer-tfoot" style="font-weight:bold; background:var(--bg-secondary);"></tfoot>
+                            </table>
+                        </div>
+                        <div class="table-footer" id="twist-buyer-footer"></div>
+                    </div>
+
+                    <!-- TWIST 판매 내역 리스트 -->
+                    <div class="table-card" style="margin-bottom: 24px;">
+                        <div class="table-header">
+                            <h3>📋 TWIST 판매 내역</h3>
+                            <div class="table-actions">
+                                <button class="btn-excel-download" onclick="window.exportExcel('twist-sales')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
+                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('twist-sales')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm);">판매 엑셀/CSV 등록</button>
+                                <div class="search-box">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                                    <input type="text" id="twist-sales-search" placeholder="거래처명, 사양, 품목코드, 품목명 검색...">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="table-wrapper">
+                            <table class="data-table" id="twist-sales-table">
+                                <thead>
+                                    <tr>
+                                        <th>일자-No.</th>
+                                        <th>거래처명</th>
+                                        <th>품목코드</th>
+                                        <th>품목명(규격)</th>
+                                        <th>사양</th>
+                                        <th class="text-center">수량</th>
+                                        <th class="text-right">단가</th>
+                                        <th class="text-right">공급가액</th>
+                                        <th class="text-right">부가세</th>
+                                        <th class="text-right">합계</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="twist-sales-tbody"></tbody>
+                                <tfoot id="twist-sales-tfoot" style="font-weight:bold; background:var(--bg-secondary);"></tfoot>
+                            </table>
+                        </div>
+                        <div class="table-footer" id="twist-sales-footer"></div>
+                    </div>
+
+                    <!-- TWIST 매입 내역 리스트 -->
+                    <div class="table-card">
+                        <div class="table-header ngs-report-header">
+                            <div style="display:flex; flex-direction:column; gap:4px;">
+                                <h3 style="margin:0;">🛒 TWIST 매입 내역</h3>
+                                <span style="font-size:0.78rem; color:var(--text-secondary);">매입현황 합계(VAT 포함) 금액 기준 공급가액(합계 ÷ 1.1) 및 부가세(10%) 자동 산출 표시</span>
+                            </div>
+                            <div class="table-actions">
+                                <button class="btn-excel-download" onclick="window.exportExcel('twist-purchase')">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>엑셀 다운로드</span>
+                                </button>
+                                <button class="btn-csv-upload" onclick="window.openCsvUploadModal('twist-purchase')" style="font-size:0.85rem; padding:8px 16px; border-radius:6px; background:var(--accent-indigo); color:white; border:none; cursor:pointer; font-weight:600; box-shadow:var(--shadow-sm);">매입 엑셀/CSV 등록</button>
+                                <div class="search-box">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                                    <input type="text" id="twist-purchase-search" placeholder="구매처, 납품처, 사양, 품목 검색...">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="table-wrapper">
+                            <table class="data-table" id="twist-purchase-table">
+                                <thead>
+                                    <tr>
+                                        <th>일자-No.</th>
+                                        <th>구매처명</th>
+                                        <th>납품처</th>
+                                        <th>사양</th>
+                                        <th>품목코드</th>
+                                        <th>품목명(규격)</th>
+                                        <th class="text-center">수량</th>
+                                        <th class="text-right">단가</th>
+                                        <th class="text-right">공급가액</th>
+                                        <th class="text-right">부가세</th>
+                                        <th class="text-right">합계</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="twist-purchase-tbody"></tbody>
+                                <tfoot id="twist-purchase-tfoot" style="font-weight:bold; background:var(--bg-secondary);"></tfoot>
+                            </table>
+                        </div>
+                        <div class="table-footer" id="twist-purchase-footer"></div>
+                    </div>
+                </div>
             </div>
         </main>
     </div>
@@ -876,7 +1066,7 @@
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <script src="app.js?v=20261222_1010"></script>
+    <script src="app.js?v=20261222_1215"></script>
     <script>
         function toggleDashboardChart(type) {
             const title = document.getElementById('dashboard-chart-title');
@@ -1108,6 +1298,8 @@
                         <option value="ext-inv-sales">EXT 판매현황 CSV/엑셀</option>
                         <option value="ngs-inv-purchase">NGS 매입 내역 CSV/엑셀</option>
                         <option value="ngs-inv-sales">NGS 판매 내역 CSV/엑셀</option>
+                        <option value="twist-purchase">TWIST 매입 내역 CSV/엑셀</option>
+                        <option value="twist-sales">TWIST 판매 내역 CSV/엑셀</option>
                     </select>
                 </div>
 

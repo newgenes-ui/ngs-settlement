@@ -25,6 +25,11 @@
         ngsReportYear: 'all',            // 'all' | '2026' | '2025' ...
         ngsReportBasis: 'supply',        // 'supply' | 'total'
         ngsStockStatusFilter: 'all',     // 'all' | 'in-stock' | 'low' | 'out'
+        twistPurchaseData: [],
+        twistSalesData: [],
+        twistReportGranularity: 'yearly', // 'yearly' | 'quarterly' | 'monthly'
+        twistReportYear: 'all',           // 'all' | '2026' | '2025' | '2024'
+        twistReportBasis: 'supply',       // 'supply' | 'total'
         vatCardData: [],
         fixedLaborData: [],
         fixedOfficeData: [],
@@ -662,6 +667,194 @@
         return items;
     }
 
+    // ===== TWIST 결산 - 매입 CSV 파싱 =====
+    function parseTwistPurchaseCSV(text) {
+        if (!text) return [];
+        const lines = parseCSVTextIntoLines(text);
+        let headerRowIdx = -1;
+        for (let r = 0; r < Math.min(lines.length, 10); r++) {
+            const cols = parseCSVLine(lines[r]);
+            const joined = cols.join(',');
+            if (joined.includes('일자') && (joined.includes('구매처') || joined.includes('품목코드') || joined.includes('합계'))) {
+                headerRowIdx = r;
+                break;
+            }
+        }
+
+        let dateIdx = 0, supplierIdx = 1, clientIdx = 2, specIdx = 3, codeIdx = 4, nameIdx = 5;
+        let qtyIdx = 6, priceIdx = 7, supplyIdx = -1, taxIdx = -1, totalIdx = 8;
+
+        if (headerRowIdx !== -1) {
+            const headers = parseCSVLine(lines[headerRowIdx]).map(h => h.trim().replace(/^\ufeff/, ''));
+            dateIdx = -1; supplierIdx = -1; clientIdx = -1; specIdx = -1; codeIdx = -1; nameIdx = -1;
+            qtyIdx = -1; priceIdx = -1; supplyIdx = -1; taxIdx = -1; totalIdx = -1;
+            headers.forEach((h, idx) => {
+                if (h.includes('일자')) dateIdx = idx;
+                else if (h.includes('구매처') || h.includes('공급처')) supplierIdx = idx;
+                else if (h.includes('납품처')) clientIdx = idx;
+                else if (h === '사양' || h.includes('견적')) specIdx = idx;
+                else if (h.includes('품목코드') || h.includes('코드')) codeIdx = idx;
+                else if (h.includes('품목명') || h.includes('규격')) nameIdx = idx;
+                else if (h.includes('수량')) qtyIdx = idx;
+                else if (h.includes('단가')) priceIdx = idx;
+                else if (h.includes('공급가')) supplyIdx = idx;
+                else if (h.includes('부가세') || h.includes('세액')) taxIdx = idx;
+                else if (h.includes('합계') || h.includes('총액')) totalIdx = idx;
+            });
+            if (dateIdx === -1) dateIdx = 0;
+            if (supplierIdx === -1) supplierIdx = 1;
+            if (clientIdx === -1) clientIdx = 2;
+            if (specIdx === -1) specIdx = 3;
+            if (codeIdx === -1) codeIdx = 4;
+            if (nameIdx === -1) nameIdx = 5;
+            if (qtyIdx === -1) qtyIdx = 6;
+            if (priceIdx === -1) priceIdx = 7;
+            if (totalIdx === -1) totalIdx = supplyIdx !== -1 ? supplyIdx + 2 : 8;
+        }
+
+        const startRow = headerRowIdx !== -1 ? headerRowIdx + 1 : 1;
+        const items = [];
+        for (let i = startRow; i < lines.length; i++) {
+            const v = parseCSVLine(lines[i]);
+            if (!v || v.length < 6) continue;
+            const rawDate = (v[dateIdx] || '').trim().replace(/^\ufeff/, '');
+            if (!rawDate || rawDate.startsWith('합계') || rawDate.startsWith('총계') || rawDate.startsWith('총합계') || rawDate.startsWith('회사명')) continue;
+            const dateMatch = rawDate.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+            if (!dateMatch) continue;
+
+            const yyyy = dateMatch[1];
+            const mm = String(parseInt(dateMatch[2], 10)).padStart(2, '0');
+            const dd = String(parseInt(dateMatch[3], 10)).padStart(2, '0');
+            const normDate = `${yyyy}-${mm}-${dd}`;
+            const code = (v[codeIdx] || '').trim();
+            const name = (v[nameIdx] || '').trim();
+            const qty = parseInt(String(v[qtyIdx] || '0').replace(/,/g, ''), 10) || 0;
+            const unitPrice = parseAmount(v[priceIdx]);
+            let supplyAmount = supplyIdx !== -1 ? parseAmount(v[supplyIdx]) : 0;
+            let taxAmount = taxIdx !== -1 ? parseAmount(v[taxIdx]) : 0;
+            let totalAmount = totalIdx !== -1 ? parseAmount(v[totalIdx]) : 0;
+
+            if (!totalAmount && (supplyAmount || taxAmount)) totalAmount = supplyAmount + taxAmount;
+            if (!supplyAmount && totalAmount) {
+                supplyAmount = Math.round(totalAmount / 1.1);
+                taxAmount = totalAmount - supplyAmount;
+            } else if (supplyAmount && !taxAmount && totalAmount) {
+                taxAmount = totalAmount - supplyAmount;
+            }
+
+            items.push({
+                dateNo: rawDate,
+                date: normDate,
+                year: yyyy,
+                month: `${yyyy}-${mm}`,
+                quarter: `${yyyy}-Q${Math.ceil(parseInt(mm, 10) / 3)}`,
+                supplier: (v[supplierIdx] || '').trim(),
+                client: (v[clientIdx] || '').trim(),
+                spec: (v[specIdx] || '').trim(),
+                code,
+                name,
+                qty,
+                unitPrice: unitPrice || (qty > 0 ? Math.round(supplyAmount / qty) : 0),
+                supplyAmount,
+                taxAmount,
+                totalAmount
+            });
+        }
+        return items;
+    }
+
+    // ===== TWIST 결산 - 판매 CSV 파싱 =====
+    function parseTwistSalesCSV(text) {
+        if (!text) return [];
+        const lines = parseCSVTextIntoLines(text);
+        let headerRowIdx = -1;
+        for (let r = 0; r < Math.min(lines.length, 10); r++) {
+            const cols = parseCSVLine(lines[r]);
+            const joined = cols.join(',');
+            if (joined.includes('일자') && (joined.includes('거래처') || joined.includes('품목코드'))) {
+                headerRowIdx = r;
+                break;
+            }
+        }
+
+        let dateIdx = 0, buyerIdx = 1, codeIdx = 2, nameIdx = 3, specIdx = 4;
+        let qtyIdx = 5, priceIdx = 6, supplyIdx = 7, taxIdx = 8, totalIdx = 9;
+
+        if (headerRowIdx !== -1) {
+            const headers = parseCSVLine(lines[headerRowIdx]).map(h => h.trim().replace(/^\ufeff/, ''));
+            dateIdx = -1; buyerIdx = -1; codeIdx = -1; nameIdx = -1; specIdx = -1;
+            qtyIdx = -1; priceIdx = -1; supplyIdx = -1; taxIdx = -1; totalIdx = -1;
+            headers.forEach((h, idx) => {
+                if (h.includes('일자')) dateIdx = idx;
+                else if (h.includes('거래처')) buyerIdx = idx;
+                else if (h.includes('품목코드') || h.includes('코드')) codeIdx = idx;
+                else if (h.includes('품목명') || h.includes('규격')) nameIdx = idx;
+                else if (h === '사양' || h.includes('견적')) specIdx = idx;
+                else if (h.includes('수량')) qtyIdx = idx;
+                else if (h.includes('단가')) priceIdx = idx;
+                else if (h.includes('공급가')) supplyIdx = idx;
+                else if (h.includes('부가세') || h.includes('세액')) taxIdx = idx;
+                else if (h.includes('합계') || h.includes('총액')) totalIdx = idx;
+            });
+            if (dateIdx === -1) dateIdx = 0;
+            if (buyerIdx === -1) buyerIdx = 1;
+            if (codeIdx === -1) codeIdx = 2;
+            if (nameIdx === -1) nameIdx = 3;
+            if (qtyIdx === -1) qtyIdx = 5;
+            if (priceIdx === -1) priceIdx = 6;
+            if (supplyIdx === -1) supplyIdx = 7;
+            if (taxIdx === -1) taxIdx = 8;
+            if (totalIdx === -1) totalIdx = 9;
+        }
+
+        const startRow = headerRowIdx !== -1 ? headerRowIdx + 1 : 1;
+        const items = [];
+        for (let i = startRow; i < lines.length; i++) {
+            const v = parseCSVLine(lines[i]);
+            if (!v || v.length < 6) continue;
+            const rawDate = (v[dateIdx] || '').trim().replace(/^\ufeff/, '');
+            if (!rawDate || rawDate.startsWith('합계') || rawDate.startsWith('총계') || rawDate.startsWith('총합계') || rawDate.startsWith('회사명')) continue;
+            const dateMatch = rawDate.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+            if (!dateMatch) continue;
+
+            const yyyy = dateMatch[1];
+            const mm = String(parseInt(dateMatch[2], 10)).padStart(2, '0');
+            const dd = String(parseInt(dateMatch[3], 10)).padStart(2, '0');
+            const normDate = `${yyyy}-${mm}-${dd}`;
+            const code = (v[codeIdx] || '').trim();
+            const name = (v[nameIdx] || '').trim();
+            const spec = specIdx !== -1 ? (v[specIdx] || '').trim() : '';
+            const qty = parseInt(String(v[qtyIdx] || '0').replace(/,/g, ''), 10) || 0;
+            const unitPrice = parseAmount(v[priceIdx]);
+            let supplyAmount = parseAmount(v[supplyIdx]);
+            let taxAmount = parseAmount(v[taxIdx]);
+            let totalAmount = parseAmount(v[totalIdx]);
+            if (!totalAmount && (supplyAmount || taxAmount)) totalAmount = supplyAmount + taxAmount;
+            if (!supplyAmount && totalAmount) {
+                supplyAmount = Math.round(totalAmount / 1.1);
+                taxAmount = totalAmount - supplyAmount;
+            }
+
+            items.push({
+                dateNo: rawDate,
+                date: normDate,
+                year: yyyy,
+                month: `${yyyy}-${mm}`,
+                quarter: `${yyyy}-Q${Math.ceil(parseInt(mm, 10) / 3)}`,
+                buyer: (v[buyerIdx] || '').trim(),
+                code,
+                name,
+                spec,
+                qty,
+                unitPrice: unitPrice || (qty > 0 ? Math.round(supplyAmount / qty) : 0),
+                supplyAmount,
+                taxAmount,
+                totalAmount
+            });
+        }
+        return items;
+    }
+
     // ===== 엑셀 워크시트 -> CSV 변환 (필터로 숨긴 행 자동 제외) =====
     function sheetToVisibleCsv(worksheet) {
         if (!worksheet || !worksheet['!ref'] || typeof XLSX === 'undefined') return '';
@@ -750,6 +943,16 @@
             const savedNgsInvPurchase = localStorage.getItem('custom_ngs_inv_purchase_data');
             const savedNgsInvSales = localStorage.getItem('custom_ngs_inv_sales_data');
 
+            // TWIST 결산 서버 CSV 교체 시 1회성 브라우저 캐시 초기화용 버전 키
+            const TWIST_DATA_VERSION = '20261222_rev1';
+            if (localStorage.getItem('twist_data_version') !== TWIST_DATA_VERSION) {
+                localStorage.removeItem('custom_twist_purchase_data');
+                localStorage.removeItem('custom_twist_sales_data');
+                localStorage.setItem('twist_data_version', TWIST_DATA_VERSION);
+            }
+            const savedTwistPurchase = localStorage.getItem('custom_twist_purchase_data');
+            const savedTwistSales = localStorage.getItem('custom_twist_sales_data');
+
             const fetches = [
                 !savedSales ? fetch(`매출.csv?v=${t}`).then(r => r.text()) : Promise.resolve(null),
                 fetch(`카드매출전표.csv?v=${t}`).then(r => r.ok ? r.text() : null).catch(() => null),
@@ -815,10 +1018,16 @@
                     `뉴진스 재고관리/판매_12.17.csv?v=${t}`,
                     `뉴진스 재고관리/판매.xlsx?v=${t}`,
                     `뉴진스 재고관리/판매.csv?v=${t}`
+                ]),
+                fetchCsvOrExcel([
+                    `TWIST결산/TWIST_매입.csv?v=${t}`
+                ]),
+                fetchCsvOrExcel([
+                    `TWIST결산/TWIST_판매.csv?v=${t}`
                 ])
             ];
 
-            const [salesText, cardText, purchaseText, extPurchaseText, extSalesText, nujenPurchaseText, nujenSalesText, extInvPurchaseText, extInvSalesText, extInvAddPurchaseItems, ngsInvPurchaseText, ngsInvSalesText] = await Promise.all(fetches);
+            const [salesText, cardText, purchaseText, extPurchaseText, extSalesText, nujenPurchaseText, nujenSalesText, extInvPurchaseText, extInvSalesText, extInvAddPurchaseItems, ngsInvPurchaseText, ngsInvSalesText, twistPurchaseText, twistSalesText] = await Promise.all(fetches);
 
             const cutoffDate = "2026/12/31";
             function filterCutoff(d, dateField) {
@@ -1170,6 +1379,29 @@
                 state.ngsInvSalesData = ngsInvSalesText ? parseNgsInvSalesCSV(ngsInvSalesText) : [];
             }
             state.ngsInvSalesData.sort(compareNgsDateDesc);
+
+            // 12. TWIST 결산 - 매입/판매 데이터 로드
+            if (savedTwistPurchase) {
+                try {
+                    state.twistPurchaseData = JSON.parse(savedTwistPurchase);
+                } catch(e) {
+                    state.twistPurchaseData = twistPurchaseText ? parseTwistPurchaseCSV(twistPurchaseText) : [];
+                }
+            } else {
+                state.twistPurchaseData = twistPurchaseText ? parseTwistPurchaseCSV(twistPurchaseText) : [];
+            }
+            state.twistPurchaseData.sort(compareNgsDateDesc);
+
+            if (savedTwistSales) {
+                try {
+                    state.twistSalesData = JSON.parse(savedTwistSales);
+                } catch(e) {
+                    state.twistSalesData = twistSalesText ? parseTwistSalesCSV(twistSalesText) : [];
+                }
+            } else {
+                state.twistSalesData = twistSalesText ? parseTwistSalesCSV(twistSalesText) : [];
+            }
+            state.twistSalesData.sort(compareNgsDateDesc);
 
             // 부가세 카드 데이터 로드
             const savedVatData = localStorage.getItem('vat_card_data');
@@ -1783,6 +2015,15 @@
         // NGS 재고관리 뷰에서는 2025/2026 매입·판매 날짜도 포함
         if (state.currentView === 'ngs-inventory') {
             [...(state.ngsInvPurchaseData || []), ...(state.ngsInvSalesData || [])].forEach(d => {
+                if (periodType === 'yearly' && d.year) periods.add(d.year);
+                else if (periodType === 'monthly' && d.month) periods.add(d.month);
+                else if (periodType === 'quarterly' && d.quarter) periods.add(d.quarter);
+            });
+        }
+
+        // TWIST 결산 뷰에서는 2024/2025/2026 매입·판매 날짜도 포함
+        if (state.currentView === 'twist-settlement') {
+            [...(state.twistPurchaseData || []), ...(state.twistSalesData || [])].forEach(d => {
                 if (periodType === 'yearly' && d.year) periods.add(d.year);
                 else if (periodType === 'monthly' && d.month) periods.add(d.month);
                 else if (periodType === 'quarterly' && d.quarter) periods.add(d.quarter);
@@ -5305,6 +5546,657 @@
         }
     }
 
+    // ===== TWIST 결산 렌더링 =====
+    function getTwistFilteredRecords(records, applyYearFilter = true) {
+        let list = records || [];
+        if (applyYearFilter && state.twistReportYear && state.twistReportYear !== 'all') {
+            list = list.filter(r => r.year === state.twistReportYear);
+        }
+        if (state.currentPeriod === 'yearly' && state.selectedSubPeriod) {
+            list = list.filter(r => r.year === state.selectedSubPeriod);
+        } else if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
+            list = list.filter(r => r.month === state.selectedSubPeriod);
+        } else if (state.currentPeriod === 'quarterly' && state.selectedSubPeriod) {
+            list = list.filter(r => r.quarter === state.selectedSubPeriod);
+        }
+        return list;
+    }
+
+    function populateTwistYearFilter() {
+        const select = document.getElementById('twist-report-year-filter');
+        if (!select) return;
+
+        const years = new Set();
+        (state.twistPurchaseData || []).forEach(r => { if (r.year) years.add(r.year); });
+        (state.twistSalesData || []).forEach(r => { if (r.year) years.add(r.year); });
+        const sortedYears = [...years].sort().reverse();
+
+        const currentVal = state.twistReportYear || 'all';
+        let optionsHtml = '<option value="all">전체 연도</option>';
+        sortedYears.forEach(y => {
+            optionsHtml += `<option value="${y}" ${currentVal === y ? 'selected' : ''}>${y}년</option>`;
+        });
+        select.innerHTML = optionsHtml;
+    }
+
+    function renderTwistSettlementView() {
+        populateTwistYearFilter();
+
+        document.querySelectorAll('#twist-report-period-tabs .filter-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.twistGranularity === state.twistReportGranularity);
+        });
+        document.querySelectorAll('#twist-report-basis-tabs .filter-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.twistBasis === state.twistReportBasis);
+        });
+
+        renderTwistSummaryCards();
+        renderTwistReport();
+        renderTwistBuyerTable((document.getElementById('twist-buyer-search') || {}).value || '');
+        renderTwistSalesList((document.getElementById('twist-sales-search') || {}).value || '');
+        renderTwistPurchaseList((document.getElementById('twist-purchase-search') || {}).value || '');
+    }
+
+    function renderTwistSummaryCards() {
+        const container = document.getElementById('twist-summary-cards');
+        if (!container) return;
+
+        const isTotal = state.twistReportBasis === 'total';
+        const basisLabel = isTotal ? '합계(VAT포함)' : '공급가액';
+
+        const purchases = getTwistFilteredRecords(state.twistPurchaseData, true);
+        const sales = getTwistFilteredRecords(state.twistSalesData, true);
+
+        const buySupply = purchases.reduce((s, r) => s + (r.supplyAmount || 0), 0);
+        const buyTax = purchases.reduce((s, r) => s + (r.taxAmount || 0), 0);
+        const buyTotal = purchases.reduce((s, r) => s + (r.totalAmount || 0), 0);
+
+        const soldSupply = sales.reduce((s, r) => s + (r.supplyAmount || 0), 0);
+        const soldTax = sales.reduce((s, r) => s + (r.taxAmount || 0), 0);
+        const soldTotal = sales.reduce((s, r) => s + (r.totalAmount || 0), 0);
+
+        const buyAmt = isTotal ? buyTotal : buySupply;
+        const soldAmt = isTotal ? soldTotal : soldSupply;
+        const profit = soldAmt - buyAmt;
+        const marginRate = soldAmt > 0 ? ((profit / soldAmt) * 100).toFixed(1) : '0.0';
+
+        const uniqueBuyers = new Set(sales.map(r => (r.buyer || '').trim()).filter(Boolean)).size;
+        const avgSalePerOrder = sales.length > 0 ? Math.round(soldAmt / sales.length) : 0;
+
+        let scopeLabel = '전체 기간';
+        if (state.currentPeriod === 'yearly' && state.selectedSubPeriod) {
+            scopeLabel = getYearLabel(state.selectedSubPeriod);
+        } else if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
+            scopeLabel = getMonthLabel(state.selectedSubPeriod);
+        } else if (state.currentPeriod === 'quarterly' && state.selectedSubPeriod) {
+            scopeLabel = getQuarterLabel(state.selectedSubPeriod);
+        } else if (state.twistReportYear && state.twistReportYear !== 'all') {
+            scopeLabel = `${state.twistReportYear}년`;
+        }
+
+        container.innerHTML = [
+            createSummaryCard(
+                'indigo',
+                ICONS.purchase,
+                `총 매입액 (${scopeLabel} · ${basisLabel})`,
+                formatCurrency(buyAmt),
+                `공급가 ${formatCurrency(buySupply)} · 세액 ${formatCurrency(buyTax)} · ${purchases.length.toLocaleString()}건`
+            ),
+            createSummaryCard(
+                'blue',
+                ICONS.sales,
+                `총 판매 매출 (${scopeLabel} · ${basisLabel})`,
+                formatCurrency(soldAmt),
+                `공급가 ${formatCurrency(soldSupply)} · 세액 ${formatCurrency(soldTax)} · ${sales.length.toLocaleString()}건`
+            ),
+            createSummaryCard(
+                profit >= 0 ? 'emerald' : 'rose',
+                ICONS.profit,
+                `매출이익 / 수지 (${scopeLabel})`,
+                (profit >= 0 ? '' : '-') + formatCurrency(Math.abs(profit)),
+                `마진율 ${marginRate}% · 판매(${sales.length}건) - 매입(${purchases.length}건)`
+            ),
+            createSummaryCard(
+                'amber',
+                ICONS.count,
+                `거래처 · 평균 판매단가 (${scopeLabel})`,
+                `${uniqueBuyers.toLocaleString()}개처`,
+                `건당 평균 매출 ${formatCurrency(avgSalePerOrder)} · 총 ${sales.length.toLocaleString()}건`
+            )
+        ].join('');
+    }
+
+    function buildTwistPeriodRows() {
+        const granularity = state.twistReportGranularity || 'yearly';
+        const yearFilter = state.twistReportYear || 'all';
+        const isTotal = state.twistReportBasis === 'total';
+
+        const purchases = (state.twistPurchaseData || []).filter(r => yearFilter === 'all' || r.year === yearFilter);
+        const sales = (state.twistSalesData || []).filter(r => yearFilter === 'all' || r.year === yearFilter);
+
+        const bucketMap = new Map();
+
+        function getKeyAndLabel(r) {
+            if (granularity === 'yearly') {
+                return { key: r.year, label: `${r.year}년`, shortLabel: `${r.year}년` };
+            } else if (granularity === 'quarterly') {
+                const parts = (r.quarter || '').split('-Q');
+                return {
+                    key: r.quarter,
+                    label: `${parts[0]}년 ${parts[1]}분기`,
+                    shortLabel: `${parts[0].slice(2)}.Q${parts[1]}`
+                };
+            } else {
+                const parts = (r.month || '').split('-');
+                return {
+                    key: r.month,
+                    label: `${parts[0]}년 ${parseInt(parts[1], 10)}월`,
+                    shortLabel: `${parts[0].slice(2)}.${parts[1]}`
+                };
+            }
+        }
+
+        function ensureBucket(r) {
+            const { key, label, shortLabel } = getKeyAndLabel(r);
+            if (!key) return null;
+            if (!bucketMap.has(key)) {
+                bucketMap.set(key, {
+                    key,
+                    label,
+                    shortLabel,
+                    buyCount: 0,
+                    buyAmt: 0,
+                    buySupply: 0,
+                    buyTax: 0,
+                    buyTotal: 0,
+                    soldCount: 0,
+                    soldAmt: 0,
+                    soldSupply: 0,
+                    soldTax: 0,
+                    soldTotal: 0
+                });
+            }
+            return bucketMap.get(key);
+        }
+
+        purchases.forEach(p => {
+            const b = ensureBucket(p);
+            if (!b) return;
+            b.buyCount += 1;
+            b.buySupply += p.supplyAmount || 0;
+            b.buyTax += p.taxAmount || 0;
+            b.buyTotal += p.totalAmount || 0;
+            b.buyAmt += isTotal ? (p.totalAmount || 0) : (p.supplyAmount || 0);
+        });
+
+        sales.forEach(s => {
+            const b = ensureBucket(s);
+            if (!b) return;
+            b.soldCount += 1;
+            b.soldSupply += s.supplyAmount || 0;
+            b.soldTax += s.taxAmount || 0;
+            b.soldTotal += s.totalAmount || 0;
+            b.soldAmt += isTotal ? (s.totalAmount || 0) : (s.supplyAmount || 0);
+        });
+
+        const rows = Array.from(bucketMap.values()).sort((a, b) => a.key.localeCompare(b.key));
+        rows.forEach(r => {
+            r.profit = r.soldAmt - r.buyAmt;
+            r.marginRate = r.soldAmt > 0 ? (r.profit / r.soldAmt) * 100 : 0;
+        });
+        return rows;
+    }
+
+    function renderTwistReport() {
+        const rows = buildTwistPeriodRows();
+        const granularityLabel = state.twistReportGranularity === 'yearly' ? '연도별' : (state.twistReportGranularity === 'quarterly' ? '분기별' : '월별');
+        const yearLabel = state.twistReportYear === 'all' ? '전체 기간' : `${state.twistReportYear}년`;
+        const basisLabel = state.twistReportBasis === 'total' ? '합계(VAT포함)' : '공급가액';
+
+        const subtitleEl = document.getElementById('twist-report-subtitle');
+        if (subtitleEl) {
+            subtitleEl.textContent = `${yearLabel} ${granularityLabel} TWIST 결산 보고서 · 차트/이익 기준: ${basisLabel} (매입 합계는 VAT 포함 금액으로 공급가액·부가세 자동 분리)`;
+        }
+        const profitTh = document.getElementById('twist-report-profit-th');
+        if (profitTh) {
+            profitTh.textContent = state.twistReportBasis === 'total' ? '매출이익 (VAT포함 기준)' : '매출이익 (공급가 기준)';
+        }
+
+        renderTwistReportChart(rows);
+
+        const tbody = document.getElementById('twist-report-tbody');
+        const tfoot = document.getElementById('twist-report-tfoot');
+        const footer = document.getElementById('twist-report-footer');
+        if (!tbody) return;
+
+        if (rows.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="12" class="text-center" style="padding:28px; color:var(--text-tertiary);">해당 기간의 TWIST 매입/판매 결산 데이터가 없습니다.</td></tr>';
+            if (tfoot) tfoot.innerHTML = '';
+            if (footer) footer.innerHTML = '';
+            return;
+        }
+
+        const displayRows = [...rows].reverse();
+        tbody.innerHTML = displayRows.map(r => {
+            const profitCls = r.profit >= 0 ? 'profit-positive' : 'profit-negative';
+            const marginText = r.soldAmt > 0 ? `${r.marginRate.toFixed(1)}%` : '-';
+            let statusBadge = '<span class="badge badge-info">보합</span>';
+            if (r.profit > 0) statusBadge = '<span class="badge badge-success">흑자</span>';
+            else if (r.profit < 0) statusBadge = '<span class="badge badge-danger">적자(선매입)</span>';
+            return `
+                <tr>
+                    <td style="font-weight:700; color:var(--text-primary);">${r.label}</td>
+                    <td class="text-center">${r.buyCount.toLocaleString()}건</td>
+                    <td class="text-right amount">${r.buySupply.toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--text-secondary);">${r.buyTax.toLocaleString()}원</td>
+                    <td class="text-right amount" style="font-weight:600;">${r.buyTotal.toLocaleString()}원</td>
+                    <td class="text-center">${r.soldCount.toLocaleString()}건</td>
+                    <td class="text-right amount" style="color:var(--accent-indigo);">${r.soldSupply.toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--text-secondary);">${r.soldTax.toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--accent-indigo); font-weight:600;">${r.soldTotal.toLocaleString()}원</td>
+                    <td class="text-right amount ${profitCls}" style="font-weight:700;">${r.profit >= 0 ? '+' : '-'}${Math.abs(r.profit).toLocaleString()}원</td>
+                    <td class="text-right amount ${profitCls}">${marginText}</td>
+                    <td class="text-center">${statusBadge}</td>
+                </tr>
+            `;
+        }).join('');
+
+        const totBuyCount = rows.reduce((s, r) => s + r.buyCount, 0);
+        const totBuySupply = rows.reduce((s, r) => s + r.buySupply, 0);
+        const totBuyTax = rows.reduce((s, r) => s + r.buyTax, 0);
+        const totBuyTotal = rows.reduce((s, r) => s + r.buyTotal, 0);
+        const totBuyAmt = rows.reduce((s, r) => s + r.buyAmt, 0);
+        const totSoldCount = rows.reduce((s, r) => s + r.soldCount, 0);
+        const totSoldSupply = rows.reduce((s, r) => s + r.soldSupply, 0);
+        const totSoldTax = rows.reduce((s, r) => s + r.soldTax, 0);
+        const totSoldTotal = rows.reduce((s, r) => s + r.soldTotal, 0);
+        const totSoldAmt = rows.reduce((s, r) => s + r.soldAmt, 0);
+        const totProfit = totSoldAmt - totBuyAmt;
+        const totMargin = totSoldAmt > 0 ? ((totProfit / totSoldAmt) * 100).toFixed(1) + '%' : '-';
+        const totProfitCls = totProfit >= 0 ? 'profit-positive' : 'profit-negative';
+        const totBadge = totProfit >= 0 ? '<span class="badge badge-success">흑자</span>' : '<span class="badge badge-danger">적자</span>';
+
+        if (tfoot) {
+            tfoot.innerHTML = `
+                <tr class="total-row">
+                    <td style="font-weight:800;">합계 (${rows.length}개 기간)</td>
+                    <td class="text-center" style="font-weight:800;">${totBuyCount.toLocaleString()}건</td>
+                    <td class="text-right amount" style="font-weight:800;">${totBuySupply.toLocaleString()}원</td>
+                    <td class="text-right amount" style="font-weight:800;">${totBuyTax.toLocaleString()}원</td>
+                    <td class="text-right amount" style="font-weight:800;">${totBuyTotal.toLocaleString()}원</td>
+                    <td class="text-center" style="font-weight:800;">${totSoldCount.toLocaleString()}건</td>
+                    <td class="text-right amount" style="font-weight:800; color:var(--accent-indigo);">${totSoldSupply.toLocaleString()}원</td>
+                    <td class="text-right amount" style="font-weight:800;">${totSoldTax.toLocaleString()}원</td>
+                    <td class="text-right amount" style="font-weight:800; color:var(--accent-indigo);">${totSoldTotal.toLocaleString()}원</td>
+                    <td class="text-right amount ${totProfitCls}" style="font-weight:800;">${totProfit >= 0 ? '+' : '-'}${Math.abs(totProfit).toLocaleString()}원</td>
+                    <td class="text-right amount ${totProfitCls}" style="font-weight:800;">${totMargin}</td>
+                    <td class="text-center">${totBadge}</td>
+                </tr>
+            `;
+        }
+
+        if (footer) {
+            footer.innerHTML = `
+                <span>💡 매입현황 합계는 VAT 포함 금액으로, 공급가액(합계 ÷ 1.1) 및 부가세(합계 - 공급가액)를 자동 산출하여 표시합니다.</span>
+                <span>매출이익(${basisLabel}) = 판매액 - 매입액 · 마진율 = 매출이익 ÷ 판매액</span>
+            `;
+        }
+    }
+
+    function renderTwistReportChart(rows) {
+        const canvasId = 'twist-report-chart';
+        const ctx = document.getElementById(canvasId);
+        if (!ctx) return;
+
+        if (state.charts[canvasId]) {
+            state.charts[canvasId].destroy();
+        }
+        if (!rows || rows.length === 0) return;
+
+        state.charts[canvasId] = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: rows.map(r => r.shortLabel),
+                datasets: [
+                    {
+                        label: '매입액',
+                        data: rows.map(r => r.buyAmt),
+                        backgroundColor: 'rgba(244, 63, 94, 0.65)',
+                        borderColor: '#f43f5e',
+                        borderWidth: 1,
+                        borderRadius: 5,
+                        maxBarThickness: 36,
+                        order: 2
+                    },
+                    {
+                        label: '판매 매출액',
+                        data: rows.map(r => r.soldAmt),
+                        backgroundColor: 'rgba(99, 102, 241, 0.8)',
+                        borderColor: '#6366f1',
+                        borderWidth: 1,
+                        borderRadius: 5,
+                        maxBarThickness: 36,
+                        order: 2
+                    },
+                    {
+                        label: '매출이익 (판매-매입)',
+                        data: rows.map(r => r.profit),
+                        type: 'line',
+                        borderColor: '#10b981',
+                        backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                        borderWidth: 2.5,
+                        pointBackgroundColor: '#ffffff',
+                        pointBorderColor: '#10b981',
+                        pointBorderWidth: 2,
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        tension: 0.25,
+                        fill: false,
+                        order: 1
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false
+                },
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        align: 'end',
+                        labels: {
+                            usePointStyle: true,
+                            padding: 16,
+                            font: { size: 12, weight: '600' },
+                            color: '#5c564a'
+                        }
+                    },
+                    tooltip: {
+                        backgroundColor: 'rgba(17, 24, 39, 0.95)',
+                        titleFont: { size: 12, weight: 'bold' },
+                        bodyFont: { size: 12 },
+                        padding: 12,
+                        cornerRadius: 8,
+                        callbacks: {
+                            title: items => {
+                                const idx = items[0].dataIndex;
+                                return rows[idx] ? rows[idx].label : '';
+                            },
+                            label: context => {
+                                const val = context.raw || 0;
+                                return ` ${context.dataset.label}: ${val.toLocaleString()}원`;
+                            },
+                            afterBody: items => {
+                                const idx = items[0].dataIndex;
+                                const r = rows[idx];
+                                if (!r) return [];
+                                const lines = [];
+                                if (r.soldAmt > 0) {
+                                    lines.push(` 마진율: ${r.marginRate.toFixed(1)}%`);
+                                }
+                                lines.push(` 거래 건수: 매입 ${r.buyCount}건 / 판매 ${r.soldCount}건`);
+                                return lines;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        grid: { display: false },
+                        ticks: {
+                            color: '#5c564a',
+                            font: { size: 11, weight: '600' }
+                        }
+                    },
+                    y: {
+                        grid: { color: 'rgba(0, 0, 0, 0.06)' },
+                        ticks: {
+                            color: '#8a8278',
+                            font: { size: 11 },
+                            callback: val => formatShortCurrency(val)
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    function buildTwistBuyerSummary() {
+        const sales = getTwistFilteredRecords(state.twistSalesData, true);
+        const map = new Map();
+        sales.forEach(s => {
+            const buyer = (s.buyer || '미지정').trim();
+            if (!map.has(buyer)) {
+                map.set(buyer, { buyer, count: 0, supply: 0, tax: 0, total: 0 });
+            }
+            const entry = map.get(buyer);
+            entry.count += 1;
+            entry.supply += s.supplyAmount || 0;
+            entry.tax += s.taxAmount || 0;
+            entry.total += s.totalAmount || 0;
+        });
+        const list = Array.from(map.values()).sort((a, b) => b.supply - a.supply);
+        const grandSupply = list.reduce((sum, x) => sum + x.supply, 0);
+        list.forEach(item => {
+            item.share = grandSupply > 0 ? (item.supply / grandSupply) * 100 : 0;
+        });
+        return list;
+    }
+
+    function renderTwistBuyerTable(searchTerm = '') {
+        const allBuyers = buildTwistBuyerSummary();
+        const q = (searchTerm || '').trim().toLowerCase();
+        const filtered = q
+            ? allBuyers.filter(b => b.buyer.toLowerCase().includes(q))
+            : allBuyers;
+
+        const tbody = document.getElementById('twist-buyer-tbody');
+        const tfoot = document.getElementById('twist-buyer-tfoot');
+        const footer = document.getElementById('twist-buyer-footer');
+        if (!tbody) return;
+
+        if (filtered.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" class="text-center" style="padding:24px; color:var(--text-tertiary);">조회된 거래처가 없습니다.</td></tr>';
+            if (tfoot) tfoot.innerHTML = '';
+            if (footer) footer.innerHTML = '<span>0개 거래처 조회됨</span>';
+            return;
+        }
+
+        const totCount = filtered.reduce((s, r) => s + r.count, 0);
+        const totSupply = filtered.reduce((s, r) => s + r.supply, 0);
+        const totTax = filtered.reduce((s, r) => s + r.tax, 0);
+        const totTotal = filtered.reduce((s, r) => s + r.total, 0);
+        const totShare = filtered.reduce((s, r) => s + r.share, 0);
+
+        tbody.innerHTML = filtered.map((b, i) => `
+            <tr>
+                <td class="text-center" style="color:var(--text-tertiary); font-weight:600;">${i + 1}</td>
+                <td style="font-weight:600; color:var(--text-primary);">${escapeHtmlNgs(b.buyer)}</td>
+                <td class="text-center">${b.count.toLocaleString()}건</td>
+                <td class="text-right amount">${b.supply.toLocaleString()}원</td>
+                <td class="text-right amount">${b.tax.toLocaleString()}원</td>
+                <td class="text-right amount" style="color:var(--accent-indigo); font-weight:600;">${b.total.toLocaleString()}원</td>
+                <td class="text-right amount">${b.share.toFixed(1)}%</td>
+            </tr>
+        `).join('');
+
+        if (tfoot) {
+            tfoot.innerHTML = `
+                <tr class="total-row">
+                    <td colspan="2" class="text-center">합계 (${filtered.length}개 거래처)</td>
+                    <td class="text-center">${totCount.toLocaleString()}건</td>
+                    <td class="text-right amount">${totSupply.toLocaleString()}원</td>
+                    <td class="text-right amount">${totTax.toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--accent-indigo);">${totTotal.toLocaleString()}원</td>
+                    <td class="text-right amount">${totShare.toFixed(1)}%</td>
+                </tr>
+            `;
+        }
+
+        if (footer) {
+            footer.innerHTML = `
+                <span>총 ${filtered.length}개 거래처 · ${totCount.toLocaleString()}건</span>
+                <span>공급가액 합계: <strong>${formatFullCurrency(totSupply)}</strong> · VAT포함 합계: <strong style="color:var(--accent-indigo);">${formatFullCurrency(totTotal)}</strong></span>
+            `;
+        }
+    }
+
+    function renderTwistSalesList(searchTerm = '') {
+        const data = getTwistFilteredRecords(state.twistSalesData, true);
+        const q = (searchTerm || '').trim().toLowerCase();
+        const filtered = (q
+            ? data.filter(r =>
+                (r.buyer && r.buyer.toLowerCase().includes(q)) ||
+                (r.code && r.code.toLowerCase().includes(q)) ||
+                (r.name && r.name.toLowerCase().includes(q)) ||
+                (r.spec && r.spec.toLowerCase().includes(q)) ||
+                (r.dateNo && r.dateNo.toLowerCase().includes(q)))
+            : [...data]
+        ).sort(compareNgsDateDesc);
+
+        const tbody = document.getElementById('twist-sales-tbody');
+        const tfoot = document.getElementById('twist-sales-tfoot');
+        const footer = document.getElementById('twist-sales-footer');
+        if (!tbody) return;
+
+        const wrapper = tbody.closest('.table-wrapper');
+        if (wrapper) wrapper.scrollTop = 0;
+
+        if (filtered.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="10" class="text-center" style="padding:24px; color:var(--text-tertiary);">조회된 TWIST 판매 내역이 없습니다.</td></tr>';
+            if (tfoot) tfoot.innerHTML = '';
+            if (footer) footer.innerHTML = '<span>0건 조회됨</span>';
+            return;
+        }
+
+        const totalQty = filtered.reduce((s, r) => s + (r.qty || 0), 0);
+        const totalSupply = filtered.reduce((s, r) => s + (r.supplyAmount || 0), 0);
+        const totalTax = filtered.reduce((s, r) => s + (r.taxAmount || 0), 0);
+        const totalAmount = filtered.reduce((s, r) => s + (r.totalAmount || 0), 0);
+
+        tbody.innerHTML = filtered.map(r => {
+            const origIdx = state.twistSalesData.indexOf(r);
+            return `
+                <tr data-type="twist-sales" data-idx="${origIdx}">
+                    <td>${escapeHtmlNgs(r.dateNo)}</td>
+                    <td style="font-weight:600; color:var(--text-primary);">${escapeHtmlNgs(r.buyer || '-')}</td>
+                    <td style="font-family:monospace; font-size:0.82rem; color:var(--accent-indigo);">${escapeHtmlNgs(r.code || '-')}</td>
+                    <td style="max-width:240px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtmlNgs(r.name)}">${escapeHtmlNgs(r.name || '-')}</td>
+                    <td>${escapeHtmlNgs(r.spec || '-')}</td>
+                    <td class="text-center" style="font-weight:600;">${(r.qty || 0).toLocaleString()}</td>
+                    <td class="text-right amount">${(r.unitPrice || 0).toLocaleString()}원</td>
+                    <td class="text-right amount">${(r.supplyAmount || 0).toLocaleString()}원</td>
+                    <td class="text-right amount">${(r.taxAmount || 0).toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--accent-indigo);">${(r.totalAmount || 0).toLocaleString()}원</td>
+                </tr>
+            `;
+        }).join('');
+
+        if (tfoot) {
+            tfoot.innerHTML = `
+                <tr class="total-row">
+                    <td colspan="5" class="text-center">합계 (${filtered.length.toLocaleString()}건)</td>
+                    <td class="text-center">${totalQty.toLocaleString()}</td>
+                    <td class="text-right">-</td>
+                    <td class="text-right amount">${totalSupply.toLocaleString()}원</td>
+                    <td class="text-right amount">${totalTax.toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--accent-indigo);">${totalAmount.toLocaleString()}원</td>
+                </tr>
+            `;
+        }
+
+        if (footer) {
+            footer.innerHTML = `
+                <span>${filtered.length.toLocaleString()}건 조회됨</span>
+                <span class="table-footer-total" style="display:flex; gap:18px; flex-wrap:wrap; align-items:center;">
+                    <span>공급가액: <strong>${formatFullCurrency(totalSupply)}</strong></span>
+                    <span>부가세: <strong>${formatFullCurrency(totalTax)}</strong></span>
+                    <span>합계금액: <strong style="color:var(--accent-indigo);">${formatFullCurrency(totalAmount)}</strong></span>
+                </span>
+            `;
+        }
+    }
+
+    function renderTwistPurchaseList(searchTerm = '') {
+        const data = getTwistFilteredRecords(state.twistPurchaseData, true);
+        const q = (searchTerm || '').trim().toLowerCase();
+        const filtered = (q
+            ? data.filter(r =>
+                (r.supplier && r.supplier.toLowerCase().includes(q)) ||
+                (r.client && r.client.toLowerCase().includes(q)) ||
+                (r.spec && r.spec.toLowerCase().includes(q)) ||
+                (r.code && r.code.toLowerCase().includes(q)) ||
+                (r.name && r.name.toLowerCase().includes(q)) ||
+                (r.dateNo && r.dateNo.toLowerCase().includes(q)))
+            : [...data]
+        ).sort(compareNgsDateDesc);
+
+        const tbody = document.getElementById('twist-purchase-tbody');
+        const tfoot = document.getElementById('twist-purchase-tfoot');
+        const footer = document.getElementById('twist-purchase-footer');
+        if (!tbody) return;
+
+        const wrapper = tbody.closest('.table-wrapper');
+        if (wrapper) wrapper.scrollTop = 0;
+
+        if (filtered.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="11" class="text-center" style="padding:24px; color:var(--text-tertiary);">조회된 TWIST 매입 내역이 없습니다.</td></tr>';
+            if (tfoot) tfoot.innerHTML = '';
+            if (footer) footer.innerHTML = '<span>0건 조회됨</span>';
+            return;
+        }
+
+        const totalQty = filtered.reduce((s, r) => s + (r.qty || 0), 0);
+        const totalSupply = filtered.reduce((s, r) => s + (r.supplyAmount || 0), 0);
+        const totalTax = filtered.reduce((s, r) => s + (r.taxAmount || 0), 0);
+        const totalAmount = filtered.reduce((s, r) => s + (r.totalAmount || 0), 0);
+
+        tbody.innerHTML = filtered.map(r => {
+            const origIdx = state.twistPurchaseData.indexOf(r);
+            return `
+                <tr data-type="twist-purchase" data-idx="${origIdx}">
+                    <td>${escapeHtmlNgs(r.dateNo)}</td>
+                    <td style="font-weight:600; color:var(--text-primary);">${escapeHtmlNgs(r.supplier || '-')}</td>
+                    <td>${escapeHtmlNgs(r.client || '-')}</td>
+                    <td>${escapeHtmlNgs(r.spec || '-')}</td>
+                    <td style="font-family:monospace; font-size:0.82rem; color:var(--accent-indigo);">${escapeHtmlNgs(r.code || '-')}</td>
+                    <td style="max-width:220px; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtmlNgs(r.name)}">${escapeHtmlNgs(r.name || '-')}</td>
+                    <td class="text-center" style="font-weight:600;">${(r.qty || 0).toLocaleString()}</td>
+                    <td class="text-right amount">${(r.unitPrice || 0).toLocaleString()}원</td>
+                    <td class="text-right amount">${(r.supplyAmount || 0).toLocaleString()}원</td>
+                    <td class="text-right amount">${(r.taxAmount || 0).toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--text-primary);">${(r.totalAmount || 0).toLocaleString()}원</td>
+                </tr>
+            `;
+        }).join('');
+
+        if (tfoot) {
+            tfoot.innerHTML = `
+                <tr class="total-row">
+                    <td colspan="6" class="text-center">합계 (${filtered.length.toLocaleString()}건)</td>
+                    <td class="text-center">${totalQty.toLocaleString()}</td>
+                    <td class="text-right">-</td>
+                    <td class="text-right amount">${totalSupply.toLocaleString()}원</td>
+                    <td class="text-right amount">${totalTax.toLocaleString()}원</td>
+                    <td class="text-right amount" style="color:var(--accent-indigo);">${totalAmount.toLocaleString()}원</td>
+                </tr>
+            `;
+        }
+
+        if (footer) {
+            footer.innerHTML = `
+                <span>${filtered.length.toLocaleString()}건 조회됨</span>
+                <span class="table-footer-total" style="display:flex; gap:18px; flex-wrap:wrap; align-items:center;">
+                    <span>공급가액: <strong>${formatFullCurrency(totalSupply)}</strong></span>
+                    <span>부가세: <strong>${formatFullCurrency(totalTax)}</strong></span>
+                    <span>합계금액: <strong style="color:var(--accent-indigo);">${formatFullCurrency(totalAmount)}</strong></span>
+                </span>
+            `;
+        }
+    }
+
 
     // ===== 고정지출 월별 산출 헬퍼 =====
     function getMonthlyFixedExpenses(monthKey) {
@@ -5691,7 +6583,8 @@
             'vat': ['부가세 신고', '2026년 상반기 부가가치세 신고를 위한 세금계산서 및 신용카드 매입 집계 현황입니다.'],
             'fixed-expenses': ['고정지출 관리', '인건비, 사무실비용, 고정 거래처 지출 내역입니다.'],
             'ext-inventory': ['EXT 재고관리', '2026년 EXT 판매 목표 대비 실적 현황 및 품목별 재고관리입니다.'],
-            'ngs-inventory': ['NGS 재고관리', '매입·판매 내역 기반 NGS 품목별 재고현황 및 연·분기·월 결산 보고서입니다.']
+            'ngs-inventory': ['NGS 재고관리', '매입·판매 내역 기반 NGS 품목별 재고현황 및 연·분기·월 결산 보고서입니다.'],
+            'twist-settlement': ['TWIST 결산', 'TWIST(주식회사 엑소젠) 매입·판매 내역 기반 연도별·분기별·월별 결산 보고서입니다.']
         };
         const [title, desc] = titles[viewName] || ['', ''];
         document.getElementById('page-title').textContent = title;
@@ -5732,6 +6625,7 @@
             case 'fixed-expenses': renderFixedExpensesView(); break;
             case 'ext-inventory': renderExtInventoryView(); break;
             case 'ngs-inventory': renderNgsInventoryView(); break;
+            case 'twist-settlement': renderTwistSettlementView(); break;
         }
     }
 
@@ -5768,7 +6662,40 @@
         const title = document.getElementById('modal-title');
         let html = '';
 
-        if (type === 'ngs-inv-sales') {
+        if (type === 'twist-sales') {
+            const r = state.twistSalesData[idx];
+            if (!r) return;
+            title.textContent = 'TWIST 판매 거래 상세';
+            html = buildDetailHTML([
+                ['일자-No.', r.dateNo],
+                ['거래처명', r.buyer || '-'],
+                ['품목코드', r.code || '-'],
+                ['품목명(규격)', r.name || '-'],
+                ['사양', r.spec || '-'],
+                ['수량', (r.qty || 0).toLocaleString()],
+                ['단가', formatFullCurrency(r.unitPrice || 0)],
+                ['공급가액', formatFullCurrency(r.supplyAmount || 0)],
+                ['부가세', formatFullCurrency(r.taxAmount || 0)],
+                ['합계금액', { value: formatFullCurrency(r.totalAmount || 0), highlight: true }]
+            ]);
+        } else if (type === 'twist-purchase') {
+            const r = state.twistPurchaseData[idx];
+            if (!r) return;
+            title.textContent = 'TWIST 매입 거래 상세';
+            html = buildDetailHTML([
+                ['일자-No.', r.dateNo],
+                ['구매처명', r.supplier || '-'],
+                ['납품처', r.client || '-'],
+                ['사양', r.spec || '-'],
+                ['품목코드', r.code || '-'],
+                ['품목명(규격)', r.name || '-'],
+                ['수량', (r.qty || 0).toLocaleString()],
+                ['단가', formatFullCurrency(r.unitPrice || 0)],
+                ['공급가액', formatFullCurrency(r.supplyAmount || 0)],
+                ['부가세', formatFullCurrency(r.taxAmount || 0)],
+                ['합계금액', { value: formatFullCurrency(r.totalAmount || 0), highlight: true }]
+            ]);
+        } else if (type === 'ngs-inv-sales') {
             const r = state.ngsInvSalesData[idx];
             if (!r) return;
             title.textContent = 'NGS 판매 거래 상세';
@@ -6001,6 +6928,45 @@
         if (ngsPurchaseSearch) {
             ngsPurchaseSearch.addEventListener('input', e => {
                 renderNgsPurchaseList(e.target.value);
+            });
+        }
+
+        // TWIST 결산 컨트롤 이벤트
+        document.querySelectorAll('#twist-report-period-tabs .filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.twistReportGranularity = btn.dataset.twistGranularity;
+                renderTwistSettlementView();
+            });
+        });
+        document.querySelectorAll('#twist-report-basis-tabs .filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.twistReportBasis = btn.dataset.twistBasis;
+                renderTwistSettlementView();
+            });
+        });
+        const twistYearFilter = document.getElementById('twist-report-year-filter');
+        if (twistYearFilter) {
+            twistYearFilter.addEventListener('change', e => {
+                state.twistReportYear = e.target.value;
+                renderTwistSettlementView();
+            });
+        }
+        const twistBuyerSearch = document.getElementById('twist-buyer-search');
+        if (twistBuyerSearch) {
+            twistBuyerSearch.addEventListener('input', e => {
+                renderTwistBuyerTable(e.target.value);
+            });
+        }
+        const twistSalesSearch = document.getElementById('twist-sales-search');
+        if (twistSalesSearch) {
+            twistSalesSearch.addEventListener('input', e => {
+                renderTwistSalesList(e.target.value);
+            });
+        }
+        const twistPurchaseSearch = document.getElementById('twist-purchase-search');
+        if (twistPurchaseSearch) {
+            twistPurchaseSearch.addEventListener('input', e => {
+                renderTwistPurchaseList(e.target.value);
             });
         }
 
@@ -6398,7 +7364,7 @@
                 if (fileInput && fileInput.files && fileInput.files.length > 0) {
                     const file = fileInput.files[0];
                     try {
-                        csvText = await readUploadedFileAsText(file, encoding);
+                        csvText = await readUploadedFileAsText(file, encoding, type);
                     } catch (err) {
                         errorEl.textContent = '파일을 읽는 도중 오류가 발생했습니다: ' + err.message;
                         errorEl.style.display = 'block';
@@ -6440,7 +7406,7 @@
         }
     }
 
-    function readUploadedFileAsText(file, encoding) {
+    function readUploadedFileAsText(file, encoding, uploadType) {
         return new Promise((resolve, reject) => {
             const fileName = (file && file.name) ? file.name.toLowerCase() : '';
             const isExcel = fileName.endsWith('.xlsx') || fileName.endsWith('.xls');
@@ -6452,8 +7418,15 @@
                     if (typeof XLSX !== 'undefined') {
                         try {
                             const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array', cellDates: true, cellStyles: true });
-                            const firstSheetName = workbook.SheetNames[0];
-                            const worksheet = workbook.Sheets[firstSheetName];
+                            let targetSheetName = workbook.SheetNames[0];
+                            if (uploadType === 'twist-purchase' && workbook.SheetNames.length > 1) {
+                                const remitSheets = workbook.SheetNames.filter(n => n.includes('송금내역') || n.includes('매입'));
+                                targetSheetName = remitSheets.length > 0 ? remitSheets[remitSheets.length - 1] : workbook.SheetNames[workbook.SheetNames.length - 1];
+                            } else if (uploadType === 'twist-sales' && workbook.SheetNames.length > 1) {
+                                const twistSheet = workbook.SheetNames.find(n => n.toLowerCase() === 'sheet1' || n.toUpperCase().includes('TWIST') || n.includes('엑소젠'));
+                                if (twistSheet) targetSheetName = twistSheet;
+                            }
+                            const worksheet = workbook.Sheets[targetSheetName];
                             const csv = sheetToVisibleCsv(worksheet);
                             resolve(csv);
                             return;
@@ -6926,6 +7899,28 @@
             state.ngsInvSalesData = state.ngsInvSalesData.concat(newItems);
             state.ngsInvSalesData.sort(compareNgsDateDesc);
             localStorage.setItem('custom_ngs_inv_sales_data', JSON.stringify(state.ngsInvSalesData));
+        } else if (type === 'twist-purchase') {
+            const newItems = parseTwistPurchaseCSV(csvText);
+
+            if (newItems.length === 0) throw new Error('등록할 수 있는 TWIST 매입 행이 없습니다. 양식에 맞춰 업로드해 주세요.');
+
+            newItems.forEach(newItem => {
+                state.twistPurchaseData = state.twistPurchaseData.filter(item => !(item.dateNo === newItem.dateNo && item.code === newItem.code && item.qty === newItem.qty && item.totalAmount === newItem.totalAmount));
+            });
+            state.twistPurchaseData = state.twistPurchaseData.concat(newItems);
+            state.twistPurchaseData.sort(compareNgsDateDesc);
+            localStorage.setItem('custom_twist_purchase_data', JSON.stringify(state.twistPurchaseData));
+        } else if (type === 'twist-sales') {
+            const newItems = parseTwistSalesCSV(csvText);
+
+            if (newItems.length === 0) throw new Error('등록할 수 있는 TWIST 판매 행이 없습니다. 양식에 맞춰 업로드해 주세요.');
+
+            newItems.forEach(newItem => {
+                state.twistSalesData = state.twistSalesData.filter(item => !(item.dateNo === newItem.dateNo && item.code === newItem.code && item.qty === newItem.qty && item.supplyAmount === newItem.supplyAmount));
+            });
+            state.twistSalesData = state.twistSalesData.concat(newItems);
+            state.twistSalesData.sort(compareNgsDateDesc);
+            localStorage.setItem('custom_twist_sales_data', JSON.stringify(state.twistSalesData));
         }
     }
 
@@ -6942,7 +7937,9 @@
             extSales: state.extInvSalesData,
             extAddPurchase: state.extInvAddPurchaseData,
             ngsPurchase: state.ngsInvPurchaseData,
-            ngsSales: state.ngsInvSalesData
+            ngsSales: state.ngsInvSalesData,
+            twistPurchase: state.twistPurchaseData,
+            twistSales: state.twistSalesData
         };
         const jsonStr = JSON.stringify(shareObj);
         const encoded = btoa(encodeURIComponent(jsonStr).replace(/%([0-9A-F]{2})/g, (match, p1) => {
@@ -7033,6 +8030,16 @@
         if (Array.isArray(shared.ngsSales) && shared.ngsSales.length > 0) {
             state.ngsInvSalesData = [...shared.ngsSales].sort(compareNgsDateDesc);
             localStorage.setItem('custom_ngs_inv_sales_data', JSON.stringify(state.ngsInvSalesData));
+            modified = true;
+        }
+        if (Array.isArray(shared.twistPurchase) && shared.twistPurchase.length > 0) {
+            state.twistPurchaseData = [...shared.twistPurchase].sort(compareNgsDateDesc);
+            localStorage.setItem('custom_twist_purchase_data', JSON.stringify(state.twistPurchaseData));
+            modified = true;
+        }
+        if (Array.isArray(shared.twistSales) && shared.twistSales.length > 0) {
+            state.twistSalesData = [...shared.twistSales].sort(compareNgsDateDesc);
+            localStorage.setItem('custom_twist_sales_data', JSON.stringify(state.twistSalesData));
             modified = true;
         }
 
@@ -7644,6 +8651,95 @@
         return createExcelSheet(aoa);
     }
 
+    function buildTwistReportSheet() {
+        const rows = buildTwistPeriodRows();
+        const isTotal = state.twistReportBasis === 'total';
+        const basisLabel = isTotal ? 'VAT포함 기준' : '공급가 기준';
+
+        const aoa = [['기간', '매입 건수', '매입 공급가액', '매입 부가세', '매입 합계(VAT)', '판매 건수', '판매 공급가액', '판매 부가세', '판매 합계(VAT)', `매출이익 (${basisLabel})`, '마진율', '수지 상태']];
+        [...rows].reverse().forEach(r => {
+            const status = r.profit > 0 ? '흑자' : (r.profit < 0 ? '적자(선매입)' : '보합');
+            aoa.push([r.label, r.buyCount, r.buySupply, r.buyTax, r.buyTotal, r.soldCount, r.soldSupply, r.soldTax, r.soldTotal, r.profit, r.soldAmt > 0 ? (r.marginRate / 100) : 0, status]);
+        });
+
+        const tBuyCnt = rows.reduce((s, r) => s + r.buyCount, 0);
+        const tBuySup = rows.reduce((s, r) => s + r.buySupply, 0);
+        const tBuyTax = rows.reduce((s, r) => s + r.buyTax, 0);
+        const tBuyTot = rows.reduce((s, r) => s + r.buyTotal, 0);
+        const tBuyAmt = rows.reduce((s, r) => s + r.buyAmt, 0);
+        const tSoldCnt = rows.reduce((s, r) => s + r.soldCount, 0);
+        const tSoldSup = rows.reduce((s, r) => s + r.soldSupply, 0);
+        const tSoldTax = rows.reduce((s, r) => s + r.soldTax, 0);
+        const tSoldTot = rows.reduce((s, r) => s + r.soldTotal, 0);
+        const tSoldAmt = rows.reduce((s, r) => s + r.soldAmt, 0);
+        const tProfit = tSoldAmt - tBuyAmt;
+        const tMargin = tSoldAmt > 0 ? (tProfit / tSoldAmt) : 0;
+        aoa.push([`합계 (${rows.length}개 기간)`, tBuyCnt, tBuySup, tBuyTax, tBuyTot, tSoldCnt, tSoldSup, tSoldTax, tSoldTot, tProfit, tMargin, tProfit >= 0 ? '흑자' : '적자']);
+        return createExcelSheet(aoa, [10]);
+    }
+
+    function buildTwistBuyersSheet(ignoreSearch = false) {
+        const allBuyers = buildTwistBuyerSummary();
+        const q = ignoreSearch ? '' : ((document.getElementById('twist-buyer-search') || {}).value || '').trim().toLowerCase();
+        const filtered = q ? allBuyers.filter(b => b.buyer.toLowerCase().includes(q)) : allBuyers;
+
+        const aoa = [['순위', '거래처명', '판매 건수', '공급가액', '부가세', '합계금액', '매출 비중']];
+        let tCnt = 0, tSup = 0, tTax = 0, tAmt = 0, tShare = 0;
+        filtered.forEach((b, i) => {
+            tCnt += b.count; tSup += b.supply; tTax += b.tax; tAmt += b.total; tShare += b.share;
+            aoa.push([i + 1, b.buyer, b.count, b.supply, b.tax, b.total, b.share / 100]);
+        });
+        aoa.push(['합계', `${filtered.length}개 거래처`, tCnt, tSup, tTax, tAmt, tShare / 100]);
+        return createExcelSheet(aoa, [6]);
+    }
+
+    function buildTwistSalesSheet(ignoreSearch = false) {
+        const data = getTwistFilteredRecords(state.twistSalesData, true);
+        const q = ignoreSearch ? '' : ((document.getElementById('twist-sales-search') || {}).value || '').trim().toLowerCase();
+        const filtered = (q
+            ? data.filter(r =>
+                (r.buyer && r.buyer.toLowerCase().includes(q)) ||
+                (r.code && r.code.toLowerCase().includes(q)) ||
+                (r.name && r.name.toLowerCase().includes(q)) ||
+                (r.spec && r.spec.toLowerCase().includes(q)) ||
+                (r.dateNo && r.dateNo.toLowerCase().includes(q)))
+            : [...data]
+        ).sort(compareNgsDateDesc);
+
+        const aoa = [['일자-No.', '거래처명', '품목코드', '품목명(규격)', '사양', '수량', '단가', '공급가액', '부가세', '합계']];
+        let tQty = 0, tSup = 0, tTax = 0, tAmt = 0;
+        filtered.forEach(r => {
+            tQty += (r.qty || 0); tSup += (r.supplyAmount || 0); tTax += (r.taxAmount || 0); tAmt += (r.totalAmount || 0);
+            aoa.push([r.dateNo || '', r.buyer || '', r.code || '', r.name || '', r.spec || '', r.qty || 0, r.unitPrice || 0, r.supplyAmount || 0, r.taxAmount || 0, r.totalAmount || 0]);
+        });
+        aoa.push([`합계 (${filtered.length}건)`, '', '', '', '', tQty, '', tSup, tTax, tAmt]);
+        return createExcelSheet(aoa);
+    }
+
+    function buildTwistPurchaseSheet(ignoreSearch = false) {
+        const data = getTwistFilteredRecords(state.twistPurchaseData, true);
+        const q = ignoreSearch ? '' : ((document.getElementById('twist-purchase-search') || {}).value || '').trim().toLowerCase();
+        const filtered = (q
+            ? data.filter(r =>
+                (r.supplier && r.supplier.toLowerCase().includes(q)) ||
+                (r.client && r.client.toLowerCase().includes(q)) ||
+                (r.spec && r.spec.toLowerCase().includes(q)) ||
+                (r.code && r.code.toLowerCase().includes(q)) ||
+                (r.name && r.name.toLowerCase().includes(q)) ||
+                (r.dateNo && r.dateNo.toLowerCase().includes(q)))
+            : [...data]
+        ).sort(compareNgsDateDesc);
+
+        const aoa = [['일자-No.', '구매처명', '납품처', '사양', '품목코드', '품목명(규격)', '수량', '단가', '공급가액', '부가세', '합계']];
+        let tQty = 0, tSup = 0, tTax = 0, tAmt = 0;
+        filtered.forEach(r => {
+            tQty += (r.qty || 0); tSup += (r.supplyAmount || 0); tTax += (r.taxAmount || 0); tAmt += (r.totalAmount || 0);
+            aoa.push([r.dateNo || '', r.supplier || '', r.client || '', r.spec || '', r.code || '', r.name || '', r.qty || 0, r.unitPrice || 0, r.supplyAmount || 0, r.taxAmount || 0, r.totalAmount || 0]);
+        });
+        aoa.push([`합계 (${filtered.length}건)`, '', '', '', '', '', tQty, '', tSup, tTax, tAmt]);
+        return createExcelSheet(aoa);
+    }
+
     window.exportExcel = function(type) {
         if (typeof XLSX === 'undefined') {
             alert('엑셀 라이브러리(SheetJS)가 아직 로드되지 않았습니다. 네트워크 연결을 확인 후 새로고침해 주세요.');
@@ -7752,6 +8848,30 @@
                     toastMsg = '📥 NGS 매입 내역이 엑셀로 다운로드되었습니다.';
                     break;
 
+                case 'twist-report':
+                    XLSX.utils.book_append_sheet(wb, buildTwistReportSheet(), 'TWIST_결산보고서');
+                    filename = `NGS결산_TWIST결산보고서_${stamp}.xlsx`;
+                    toastMsg = '📥 TWIST 연도별·분기별·월별 결산 보고서가 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'twist-buyers':
+                    XLSX.utils.book_append_sheet(wb, buildTwistBuyersSheet(false), 'TWIST_거래처별판매');
+                    filename = `NGS결산_TWIST거래처별판매_${stamp}.xlsx`;
+                    toastMsg = '📥 TWIST 거래처별 판매 현황이 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'twist-sales':
+                    XLSX.utils.book_append_sheet(wb, buildTwistSalesSheet(false), 'TWIST_판매내역');
+                    filename = `NGS결산_TWIST판매내역_${stamp}.xlsx`;
+                    toastMsg = '📥 TWIST 판매 내역이 엑셀로 다운로드되었습니다.';
+                    break;
+
+                case 'twist-purchase':
+                    XLSX.utils.book_append_sheet(wb, buildTwistPurchaseSheet(false), 'TWIST_매입내역');
+                    filename = `NGS결산_TWIST매입내역_${stamp}.xlsx`;
+                    toastMsg = '📥 TWIST 매입 내역이 엑셀로 다운로드되었습니다.';
+                    break;
+
                 case 'all':
                 default:
                     XLSX.utils.book_append_sheet(wb, buildDashboardSummarySheet(), '종합현황');
@@ -7768,6 +8888,10 @@
                     XLSX.utils.book_append_sheet(wb, buildNgsStockSheet(true), 'NGS_재고현황');
                     XLSX.utils.book_append_sheet(wb, buildNgsSalesSheet(true), 'NGS_판매내역');
                     XLSX.utils.book_append_sheet(wb, buildNgsPurchaseSheet(true), 'NGS_매입내역');
+                    XLSX.utils.book_append_sheet(wb, buildTwistReportSheet(), 'TWIST_결산보고서');
+                    XLSX.utils.book_append_sheet(wb, buildTwistBuyersSheet(true), 'TWIST_거래처별판매');
+                    XLSX.utils.book_append_sheet(wb, buildTwistSalesSheet(true), 'TWIST_판매내역');
+                    XLSX.utils.book_append_sheet(wb, buildTwistPurchaseSheet(true), 'TWIST_매입내역');
                     if (state.isVatAuthorized) {
                         XLSX.utils.book_append_sheet(wb, buildVatSummarySheet(), '부가세_요약');
                         XLSX.utils.book_append_sheet(wb, buildVatCardSheet(), '부가세_신용카드매입');
@@ -7777,8 +8901,8 @@
                     }
                     filename = `NGS결산_전체자료_${stamp}.xlsx`;
                     toastMsg = state.isVatAuthorized
-                        ? '📥 전체 결산 자료(관리자 탭 포함 17개 시트)가 엑셀로 다운로드되었습니다!'
-                        : '📥 전체 결산 자료(11개 시트)가 엑셀로 다운로드되었습니다! (영업순이익·사무운영비는 관리자 인증 후 함께 포함됩니다)';
+                        ? '📥 전체 결산 자료(관리자 탭 포함 21개 시트)가 엑셀로 다운로드되었습니다!'
+                        : '📥 전체 결산 자료(15개 시트)가 엑셀로 다운로드되었습니다! (영업순이익·사무운영비는 관리자 인증 후 함께 포함됩니다)';
                     break;
             }
 
