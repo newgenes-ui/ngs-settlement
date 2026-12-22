@@ -4793,15 +4793,15 @@
                 if (thead) {
                     thead.innerHTML = `
                         <tr>
-                            <th>품목코드</th>
-                            <th class="text-center">2026년 매입수량</th>
-                            <th class="text-center">2027년 매입수량</th>
-                            <th class="text-center">별도수량</th>
-                            <th class="text-center">판매수량</th>
-                            <th class="text-right">판매금액</th>
-                            <th class="text-center">재고수량</th>
-                            <th class="text-right">재고평가금액</th>
-                            <th class="text-center">상태</th>
+                            <th class="ext-col-code">품목코드</th>
+                            <th class="ext-col-buy ext-group-start">2026년 매입수량</th>
+                            <th class="ext-col-buy">2027년 매입수량</th>
+                            <th class="ext-col-buy-narrow">별도수량</th>
+                            <th class="ext-col-pair-qty ext-group-start">판매수량</th>
+                            <th class="ext-col-pair-amt">판매금액</th>
+                            <th class="ext-col-pair-qty ext-group-start">재고수량</th>
+                            <th class="ext-col-pair-amt-wide">재고평가금액</th>
+                            <th class="ext-col-status ext-group-start">상태</th>
                         </tr>
                     `;
                 }
@@ -4816,15 +4816,15 @@
                     const soldRate = c.totalBuyQty > 0 ? ((c.totalSoldQty / c.totalBuyQty) * 100).toFixed(1) : '0.0';
                     return `
                         <tr>
-                            <td style="font-family:monospace;font-size:0.86rem;font-weight:700;color:var(--text-primary);" title="${escapeHtmlNgs(c.name)}">${c.code}</td>
-                            <td class="text-center">${fmtQtyCell(c.groups.pre2026, '#4f46e5')}</td>
-                            <td class="text-center">${fmtQtyCell(c.groups.pre2027, '#059669')}</td>
-                            <td class="text-center">${fmtQtyCell(c.groups.separate, '#d97706')}</td>
-                            <td class="text-center" style="font-weight:600;color:var(--accent-indigo);">${c.totalSoldQty.toLocaleString()}개<br><span style="font-size:0.74rem;color:var(--text-tertiary);">(${soldRate}%)</span></td>
-                            <td class="text-right" style="font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${c.totalSoldAmount.toLocaleString()}원</td>
-                            <td class="text-center" style="font-weight:800;color:${c.totalStockQty <= 5 ? 'var(--accent-rose)' : 'var(--text-primary)'}">${c.totalStockQty.toLocaleString()}개</td>
-                            <td class="text-right" style="font-variant-numeric:tabular-nums;font-weight:700;color:var(--text-primary);">${c.totalStockValue.toLocaleString()}원</td>
-                            <td class="text-center">${makeStatusBadge(c.totalStockQty)}</td>
+                            <td class="ext-col-code" style="font-family:monospace;font-size:0.86rem;font-weight:700;color:var(--text-primary);" title="${escapeHtmlNgs(c.name)}">${c.code}</td>
+                            <td class="ext-col-buy ext-group-start">${fmtQtyCell(c.groups.pre2026, '#4f46e5')}</td>
+                            <td class="ext-col-buy">${fmtQtyCell(c.groups.pre2027, '#059669')}</td>
+                            <td class="ext-col-buy-narrow">${fmtQtyCell(c.groups.separate, '#d97706')}</td>
+                            <td class="ext-col-pair-qty ext-group-start" style="font-weight:600;color:var(--accent-indigo);">${c.totalSoldQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:var(--text-tertiary);">(${soldRate}%)</span></td>
+                            <td class="ext-col-pair-amt" style="font-variant-numeric:tabular-nums;color:var(--accent-indigo);font-weight:600;">${c.totalSoldAmount.toLocaleString()}원</td>
+                            <td class="ext-col-pair-qty ext-group-start" style="font-weight:800;color:${c.totalStockQty <= 5 ? 'var(--accent-rose)' : 'var(--text-primary)'}">${c.totalStockQty.toLocaleString()}개</td>
+                            <td class="ext-col-pair-amt-wide" style="font-variant-numeric:tabular-nums;font-weight:700;color:var(--text-primary);">${c.totalStockValue.toLocaleString()}원</td>
+                            <td class="ext-col-status ext-group-start">${makeStatusBadge(c.totalStockQty)}</td>
                         </tr>
                     `;
                 }).join('');
@@ -4836,15 +4836,15 @@
                     const gAll = groupTotals.all;
                     tfoot.innerHTML = `
                         <tr class="total-row">
-                            <td class="text-center" style="font-weight:800;">합계</td>
-                            <td class="text-center" style="font-weight:800;">${g26.buyQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:#4f46e5;">재고 ${g26.stockQty.toLocaleString()}개</span></td>
-                            <td class="text-center" style="font-weight:800;">${g27.buyQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:#059669;">재고 ${g27.stockQty.toLocaleString()}개</span></td>
-                            <td class="text-center" style="font-weight:800;">${gSep.buyQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:#d97706;">재고 ${gSep.stockQty.toLocaleString()}개</span></td>
-                            <td class="text-center" style="font-weight:800;color:var(--accent-indigo);">${gAll.soldQty.toLocaleString()}개</td>
-                            <td class="text-right" style="font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${gAll.soldAmount.toLocaleString()}원</td>
-                            <td class="text-center" style="font-weight:800;">${gAll.stockQty.toLocaleString()}개</td>
-                            <td class="text-right" style="font-weight:800;font-variant-numeric:tabular-nums;color:var(--text-primary);">${gAll.stockValue.toLocaleString()}원</td>
-                            <td class="text-center" style="font-weight:800;color:var(--text-tertiary);">-</td>
+                            <td class="ext-col-code" style="font-weight:800;">합계</td>
+                            <td class="ext-col-buy ext-group-start" style="font-weight:800;">${g26.buyQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:#4f46e5;">재고 ${g26.stockQty.toLocaleString()}개</span></td>
+                            <td class="ext-col-buy" style="font-weight:800;">${g27.buyQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:#059669;">재고 ${g27.stockQty.toLocaleString()}개</span></td>
+                            <td class="ext-col-buy-narrow" style="font-weight:800;">${gSep.buyQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:#d97706;">재고 ${gSep.stockQty.toLocaleString()}개</span></td>
+                            <td class="ext-col-pair-qty ext-group-start" style="font-weight:800;color:var(--accent-indigo);">${gAll.soldQty.toLocaleString()}개</td>
+                            <td class="ext-col-pair-amt" style="font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${gAll.soldAmount.toLocaleString()}원</td>
+                            <td class="ext-col-pair-qty ext-group-start" style="font-weight:800;">${gAll.stockQty.toLocaleString()}개</td>
+                            <td class="ext-col-pair-amt-wide" style="font-weight:800;font-variant-numeric:tabular-nums;color:var(--text-primary);">${gAll.stockValue.toLocaleString()}원</td>
+                            <td class="ext-col-status ext-group-start" style="font-weight:800;color:var(--text-tertiary);">-</td>
                         </tr>
                     `;
                 }
@@ -4853,15 +4853,15 @@
                 if (thead) {
                     thead.innerHTML = `
                         <tr>
-                            <th>품목코드</th>
-                            <th class="text-right">매입단가(공급가)</th>
-                            <th class="text-center">${qtyColLabel}</th>
-                            <th class="text-right">매입금액(VAT)</th>
-                            <th class="text-center">판매수량</th>
-                            <th class="text-right">판매금액</th>
-                            <th class="text-center">재고수량</th>
-                            <th class="text-right">재고평가금액</th>
-                            <th class="text-center">상태</th>
+                            <th class="ext-col-code">품목코드</th>
+                            <th class="ext-col-unit ext-group-start">매입단가(공급가)</th>
+                            <th class="ext-col-pair-qty">${qtyColLabel}</th>
+                            <th class="ext-col-pair-amt">매입금액(VAT)</th>
+                            <th class="ext-col-pair-qty ext-group-start">판매수량</th>
+                            <th class="ext-col-pair-amt">판매금액</th>
+                            <th class="ext-col-pair-qty ext-group-start">재고수량</th>
+                            <th class="ext-col-pair-amt">재고평가금액</th>
+                            <th class="ext-col-status ext-group-start">상태</th>
                         </tr>
                     `;
                 }
@@ -4877,15 +4877,15 @@
                     const unitPriceText = b.unitPrice > 0 ? `${b.unitPrice.toLocaleString()}원` : '<span style="color:var(--text-tertiary);">무상</span>';
                     return `
                         <tr>
-                            <td style="font-family:monospace;font-size:0.86rem;font-weight:700;color:var(--text-primary);" title="${escapeHtmlNgs(c.name)}">${c.code}</td>
-                            <td class="text-right" style="font-variant-numeric:tabular-nums;color:var(--text-secondary);">${unitPriceText}</td>
-                            <td class="text-center" style="font-weight:600;">${b.buyQty.toLocaleString()}개</td>
-                            <td class="text-right" style="font-variant-numeric:tabular-nums;">${b.buyAmount.toLocaleString()}원</td>
-                            <td class="text-center" style="font-weight:600;color:var(--accent-indigo);">${b.soldQty.toLocaleString()}개<br><span style="font-size:0.74rem;color:var(--text-tertiary);">(${soldRate}%)</span></td>
-                            <td class="text-right" style="font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${b.soldAmount.toLocaleString()}원</td>
-                            <td class="text-center" style="font-weight:800;color:${b.stockQty <= 5 ? 'var(--accent-rose)' : 'var(--text-primary)'}">${b.stockQty.toLocaleString()}개</td>
-                            <td class="text-right" style="font-variant-numeric:tabular-nums;font-weight:600;">${b.stockValue.toLocaleString()}원</td>
-                            <td class="text-center">${makeStatusBadge(b.stockQty)}</td>
+                            <td class="ext-col-code" style="font-family:monospace;font-size:0.86rem;font-weight:700;color:var(--text-primary);" title="${escapeHtmlNgs(c.name)}">${c.code}</td>
+                            <td class="ext-col-unit ext-group-start" style="font-variant-numeric:tabular-nums;color:var(--text-secondary);">${unitPriceText}</td>
+                            <td class="ext-col-pair-qty" style="font-weight:600;">${b.buyQty.toLocaleString()}개</td>
+                            <td class="ext-col-pair-amt" style="font-variant-numeric:tabular-nums;">${b.buyAmount.toLocaleString()}원</td>
+                            <td class="ext-col-pair-qty ext-group-start" style="font-weight:600;color:var(--accent-indigo);">${b.soldQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:var(--text-tertiary);">(${soldRate}%)</span></td>
+                            <td class="ext-col-pair-amt" style="font-variant-numeric:tabular-nums;color:var(--accent-indigo);font-weight:600;">${b.soldAmount.toLocaleString()}원</td>
+                            <td class="ext-col-pair-qty ext-group-start" style="font-weight:800;color:${b.stockQty <= 5 ? 'var(--accent-rose)' : 'var(--text-primary)'}">${b.stockQty.toLocaleString()}개</td>
+                            <td class="ext-col-pair-amt" style="font-variant-numeric:tabular-nums;font-weight:700;">${b.stockValue.toLocaleString()}원</td>
+                            <td class="ext-col-status ext-group-start">${makeStatusBadge(b.stockQty)}</td>
                         </tr>
                     `;
                 }).join('');
@@ -4895,14 +4895,14 @@
                     const totRate = g.buyQty > 0 ? ((g.soldQty / g.buyQty) * 100).toFixed(1) : '0.0';
                     tfoot.innerHTML = `
                         <tr class="total-row">
-                            <td colspan="2" class="text-center" style="font-weight:800;">${g.label} 합계</td>
-                            <td class="text-center" style="font-weight:800;">${g.buyQty.toLocaleString()}개</td>
-                            <td class="text-right" style="font-weight:800;font-variant-numeric:tabular-nums;">${g.buyAmount.toLocaleString()}원</td>
-                            <td class="text-center" style="font-weight:800;color:var(--accent-indigo);">${g.soldQty.toLocaleString()}개 (${totRate}%)</td>
-                            <td class="text-right" style="font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${g.soldAmount.toLocaleString()}원</td>
-                            <td class="text-center" style="font-weight:800;">${g.stockQty.toLocaleString()}개</td>
-                            <td class="text-right" style="font-weight:800;font-variant-numeric:tabular-nums;">${g.stockValue.toLocaleString()}원</td>
-                            <td class="text-center" style="font-weight:800;color:var(--text-tertiary);">-</td>
+                            <td colspan="2" class="ext-col-code" style="font-weight:800;">${g.label} 합계</td>
+                            <td class="ext-col-pair-qty" style="font-weight:800;">${g.buyQty.toLocaleString()}개</td>
+                            <td class="ext-col-pair-amt" style="font-weight:800;font-variant-numeric:tabular-nums;">${g.buyAmount.toLocaleString()}원</td>
+                            <td class="ext-col-pair-qty ext-group-start" style="font-weight:800;color:var(--accent-indigo);">${g.soldQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:var(--text-tertiary);">(${totRate}%)</span></td>
+                            <td class="ext-col-pair-amt" style="font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${g.soldAmount.toLocaleString()}원</td>
+                            <td class="ext-col-pair-qty ext-group-start" style="font-weight:800;">${g.stockQty.toLocaleString()}개</td>
+                            <td class="ext-col-pair-amt" style="font-weight:800;font-variant-numeric:tabular-nums;">${g.stockValue.toLocaleString()}원</td>
+                            <td class="ext-col-status ext-group-start" style="font-weight:800;color:var(--text-tertiary);">-</td>
                         </tr>
                     `;
                 }

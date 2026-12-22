@@ -1245,6 +1245,84 @@ tr.total-row td.profit-negative, tr.total-row td.ratio-negative {
 }
 
 /* ===== EXT 재고관리 목표달성 게이지 ===== */
+#ext-inv-table {
+    table-layout: fixed;
+    width: 100%;
+    min-width: 860px;
+}
+
+#ext-inv-table th,
+#ext-inv-table td {
+    padding: 11px 8px;
+    vertical-align: middle;
+}
+
+#ext-inv-table .ext-col-code {
+    width: 12%;
+    text-align: left;
+    padding-left: 16px;
+    padding-right: 6px;
+}
+
+#ext-inv-table .ext-col-buy {
+    width: 10.5%;
+    text-align: center;
+    padding-left: 4px;
+    padding-right: 4px;
+}
+
+#ext-inv-table .ext-col-buy-narrow {
+    width: 9.5%;
+    text-align: center;
+    padding-left: 4px;
+    padding-right: 4px;
+}
+
+#ext-inv-table .ext-col-pair-qty {
+    width: 9.5%;
+    text-align: right;
+    padding-left: 12px;
+    padding-right: 6px;
+}
+
+#ext-inv-table .ext-col-pair-amt {
+    width: 14.5%;
+    text-align: right;
+    padding-left: 6px;
+    padding-right: 16px;
+}
+
+#ext-inv-table .ext-col-pair-amt-wide {
+    width: 15.5%;
+    text-align: right;
+    padding-left: 6px;
+    padding-right: 16px;
+}
+
+#ext-inv-table .ext-col-unit {
+    width: 11.5%;
+    text-align: right;
+    padding-left: 6px;
+    padding-right: 10px;
+}
+
+#ext-inv-table .ext-col-status {
+    width: 8.5%;
+    text-align: center;
+    padding-left: 6px;
+    padding-right: 12px;
+}
+
+#ext-inv-table .ext-group-start {
+    border-left: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+#ext-inv-tfoot td {
+    padding-top: 12px !important;
+    padding-bottom: 12px !important;
+    line-height: 1.35;
+}
+
 .goal-section {
     background: var(--bg-card);
     border-radius: var(--radius-lg);
