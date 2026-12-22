@@ -4765,23 +4765,24 @@
         const { categories, groupTotals } = computeExtInventoryModel();
         const activeSummary = groupTotals[activeTab] || groupTotals.all;
 
-        // 1. 상단 4개 KPI 요약 카드 (총 매입 · 판매 매출 · 매출총이익 · 재고평가액)
+        // 1. 상단 4개 KPI 요약 카드 (판매 대비 매입금액 · 판매 매출액 · 매출총이익 · 재고평가액)
         const summaryContainer = document.getElementById('ext-inv-summary-cards');
         if (summaryContainer) {
             const tabLabel = activeSummary.label || '전체 통합';
-            const buyTax = activeSummary.buyAmount - activeSummary.buySupply;
+            const cogsTax = activeSummary.cogsAmount - activeSummary.cogsSupply;
             const soldTax = activeSummary.soldAmount - activeSummary.soldSupply;
             const gpAmt = activeSummary.grossProfitAmount;
             const gpSup = activeSummary.grossProfitSupply;
+            const costRate = activeSummary.soldAmount > 0 ? ((activeSummary.cogsAmount / activeSummary.soldAmount) * 100).toFixed(1) : '0.0';
             const marginRate = activeSummary.soldAmount > 0 ? ((gpAmt / activeSummary.soldAmount) * 100).toFixed(1) : '0.0';
 
             summaryContainer.innerHTML = [
                 createSummaryCard(
                     'indigo',
                     ICONS.purchase,
-                    `총 매입액 (${tabLabel})`,
-                    formatCurrency(activeSummary.buyAmount),
-                    `공급가 ${formatCurrency(activeSummary.buySupply)} · 세액 ${formatCurrency(buyTax)} · ${activeSummary.buyQty.toLocaleString()}개`
+                    `판매 대비 매입금액 (${tabLabel})`,
+                    formatCurrency(activeSummary.cogsAmount),
+                    `공급가 ${formatCurrency(activeSummary.cogsSupply)} · 세액 ${formatCurrency(cogsTax)} · ${activeSummary.soldQty.toLocaleString()}개 (원가율 ${costRate}%)`
                 ),
                 createSummaryCard(
                     'blue',
@@ -4795,7 +4796,7 @@
                     ICONS.profit,
                     `매출총이익 (${tabLabel})`,
                     `${gpAmt >= 0 ? '' : '-'}${formatCurrency(Math.abs(gpAmt))}`,
-                    `마진율 ${marginRate}% · 추정원가 ${formatCurrency(activeSummary.cogsAmount)} · 공급가 이익 ${gpSup >= 0 ? '' : '-'}${formatCurrency(Math.abs(gpSup))}`
+                    `마진율 ${marginRate}% · 공급가 이익 ${gpSup >= 0 ? '' : '-'}${formatCurrency(Math.abs(gpSup))}`
                 ),
                 createSummaryCard(
                     'amber',
