@@ -7,7 +7,7 @@
     // ===== 상태 관리 =====
     const state = {
         currentView: 'dashboard',
-        currentPeriod: 'all',    // 'all' | 'quarterly' | 'monthly'
+        currentPeriod: 'all',    // 'all' | 'yearly' | 'quarterly' | 'monthly'
         selectedSubPeriod: null,
         salesData: [],
         cardSalesData: [],
@@ -1346,7 +1346,9 @@
             if (!m) return false;
             const year = m[1];
             const month = parseInt(m[2], 10);
-            if (state.currentPeriod === 'monthly') {
+            if (state.currentPeriod === 'yearly') {
+                return year === state.selectedSubPeriod;
+            } else if (state.currentPeriod === 'monthly') {
                 const targetStr = `${year}-${m[2]}`;
                 return targetStr === state.selectedSubPeriod;
             } else if (state.currentPeriod === 'quarterly') {
@@ -1371,7 +1373,10 @@
             const year = parseInt(m[1], 10);
             const month = parseInt(m[2], 10);
             
-            if (state.currentPeriod === 'monthly') {
+            if (state.currentPeriod === 'yearly') {
+                const targetYear = parseInt(state.selectedSubPeriod, 10);
+                return year <= targetYear;
+            } else if (state.currentPeriod === 'monthly') {
                 const [targetYear, targetMonth] = state.selectedSubPeriod.split('-').map(Number);
                 if (year < targetYear) return true;
                 if (year === targetYear && month <= targetMonth) return true;
@@ -1402,7 +1407,9 @@
             if (!m) return false;
             const year = m[1];
             const month = parseInt(m[2], 10);
-            if (state.currentPeriod === 'monthly') {
+            if (state.currentPeriod === 'yearly') {
+                return year === state.selectedSubPeriod;
+            } else if (state.currentPeriod === 'monthly') {
                 const targetStr = `${year}-${m[2]}`; // YYYY-MM
                 return targetStr === state.selectedSubPeriod;
             } else if (state.currentPeriod === 'quarterly') {
@@ -1427,7 +1434,10 @@
             const year = parseInt(m[1], 10);
             const month = parseInt(m[2], 10);
             
-            if (state.currentPeriod === 'monthly') {
+            if (state.currentPeriod === 'yearly') {
+                const targetYear = parseInt(state.selectedSubPeriod, 10);
+                return year <= targetYear;
+            } else if (state.currentPeriod === 'monthly') {
                 const [targetYear, targetMonth] = state.selectedSubPeriod.split('-').map(Number);
                 if (year < targetYear) return true;
                 if (year === targetYear && month <= targetMonth) return true;
@@ -1610,6 +1620,12 @@
         }, 8000);
     }
 
+    function getYear(dateStr) {
+        if (!dateStr) return null;
+        const m = String(dateStr).trim().replace(/^\ufeff/, '').match(/^(\d{4})/);
+        return m ? m[1] : null;
+    }
+
     function getMonth(dateStr) {
         if (!dateStr) return null;
         return dateStr.substring(0, 7); // YYYY-MM
@@ -1622,6 +1638,10 @@
         return `${dateStr.substring(0, 4)}-Q${q}`;
     }
 
+    function getYearLabel(y) {
+        return `${y}년`;
+    }
+
     function getQuarterLabel(q) {
         const parts = q.split('-Q');
         return `${parts[0]}년 ${parts[1]}분기`;
@@ -1630,6 +1650,12 @@
     function getMonthLabel(m) {
         const parts = m.split('-');
         return `${parts[0]}년 ${parseInt(parts[1])}월`;
+    }
+
+    function getSubPeriodLabel(periodType, p) {
+        if (periodType === 'yearly') return getYearLabel(p);
+        if (periodType === 'monthly') return getMonthLabel(p);
+        return getQuarterLabel(p);
     }
 
     function getFilteredData(data) {
@@ -1642,11 +1668,13 @@
             return dateRegex.test(cleanDate) || /^\d{8}$/.test(cleanDate);
         });
 
-        if (state.currentPeriod === 'all') return validData;
+        if (state.currentPeriod === 'all' || !state.selectedSubPeriod) return validData;
 
         return validData.filter(item => {
             const cleanDate = String(item.date).trim().replace(/^\ufeff/, '');
-            if (state.currentPeriod === 'monthly') {
+            if (state.currentPeriod === 'yearly') {
+                return getYear(cleanDate) === state.selectedSubPeriod;
+            } else if (state.currentPeriod === 'monthly') {
                 return getMonth(cleanDate) === state.selectedSubPeriod;
             } else if (state.currentPeriod === 'quarterly') {
                 return getQuarter(cleanDate) === state.selectedSubPeriod;
@@ -1667,7 +1695,10 @@
         const periods = new Set();
         allDates.forEach(d => {
             const cleanD = d.trim().replace(/^\ufeff/, '');
-            if (periodType === 'monthly') {
+            if (periodType === 'yearly') {
+                const y = getYear(cleanD);
+                if (y) periods.add(y);
+            } else if (periodType === 'monthly') {
                 periods.add(getMonth(cleanD));
             } else if (periodType === 'quarterly') {
                 periods.add(getQuarter(cleanD));
@@ -1680,7 +1711,9 @@
                 const m = d.month.match(/(\d+)년\s+(\d+)월/);
                 if (m) {
                     const ym = `${m[1]}-${String(m[2]).padStart(2, '0')}`;
-                    if (periodType === 'monthly') {
+                    if (periodType === 'yearly') {
+                        periods.add(m[1]);
+                    } else if (periodType === 'monthly') {
                         periods.add(ym);
                     } else if (periodType === 'quarterly') {
                         const q = Math.ceil(parseInt(m[2], 10) / 3);
@@ -1693,7 +1726,9 @@
         // 고정지출 데이터(사무실)의 날짜 추가
         state.fixedOfficeData.forEach(d => {
             if (d.month && monthRegex.test(d.month)) {
-                if (periodType === 'monthly') {
+                if (periodType === 'yearly') {
+                    periods.add(d.month.substring(0, 4));
+                } else if (periodType === 'monthly') {
                     periods.add(d.month);
                 } else if (periodType === 'quarterly') {
                     const parts = d.month.split('-');
@@ -1706,7 +1741,9 @@
         // 고정지출 데이터(고정거래처)의 날짜 추가
         state.fixedVendorData.forEach(d => {
             if (d.month && monthRegex.test(d.month)) {
-                if (periodType === 'monthly') {
+                if (periodType === 'yearly') {
+                    periods.add(d.month.substring(0, 4));
+                } else if (periodType === 'monthly') {
                     periods.add(d.month);
                 } else if (periodType === 'quarterly') {
                     const parts = d.month.split('-');
@@ -1719,7 +1756,9 @@
         // 부가세 신용카드 매입 누계 데이터의 날짜 추가
         state.vatCardData.forEach(d => {
             if (d.month && monthRegex.test(d.month)) {
-                if (periodType === 'monthly') {
+                if (periodType === 'yearly') {
+                    periods.add(d.month.substring(0, 4));
+                } else if (periodType === 'monthly') {
                     periods.add(d.month);
                 } else if (periodType === 'quarterly') {
                     const parts = d.month.split('-');
@@ -1729,19 +1768,32 @@
             }
         });
 
+        // EXT 재고관리 뷰에서는 EXT 판매현황 날짜도 포함
+        if (state.currentView === 'ext-inventory') {
+            (state.extInvSalesData || []).forEach(d => {
+                if (!d.dateNo) return;
+                const m = String(d.dateNo).trim().match(/^(\d{4})[/-](\d{2})/);
+                if (!m) return;
+                if (periodType === 'yearly') periods.add(m[1]);
+                else if (periodType === 'monthly') periods.add(`${m[1]}-${m[2]}`);
+                else if (periodType === 'quarterly') periods.add(`${m[1]}-Q${Math.ceil(parseInt(m[2], 10) / 3)}`);
+            });
+        }
+
         // NGS 재고관리 뷰에서는 2025/2026 매입·판매 날짜도 포함
         if (state.currentView === 'ngs-inventory') {
             [...(state.ngsInvPurchaseData || []), ...(state.ngsInvSalesData || [])].forEach(d => {
-                if (periodType === 'monthly' && d.month) periods.add(d.month);
+                if (periodType === 'yearly' && d.year) periods.add(d.year);
+                else if (periodType === 'monthly' && d.month) periods.add(d.month);
                 else if (periodType === 'quarterly' && d.quarter) periods.add(d.quarter);
             });
         }
 
-        return [...periods].sort().reverse();
+        return [...periods].filter(Boolean).sort().reverse();
     }
 
     function getFilteredFixedData(data, isLabor = false) {
-        if (state.currentPeriod === 'all') return data;
+        if (state.currentPeriod === 'all' || !state.selectedSubPeriod) return data;
 
         return data.filter(row => {
             let rowMonth = '';
@@ -1759,7 +1811,9 @@
 
             if (!rowMonth) return false;
 
-            if (state.currentPeriod === 'monthly') {
+            if (state.currentPeriod === 'yearly') {
+                return rowMonth.substring(0, 4) === state.selectedSubPeriod;
+            } else if (state.currentPeriod === 'monthly') {
                 return rowMonth === state.selectedSubPeriod;
             } else if (state.currentPeriod === 'quarterly') {
                 if (rowMonth.includes('-')) {
@@ -2910,9 +2964,16 @@
 
     function renderDashboardMonthly() {
         const months = new Set();
-        state.salesData.forEach(r => { const m = getMonth(r.date); if (m) months.add(m); });
-        state.cardSalesData.forEach(r => { const m = getMonth(r.date); if (m) months.add(m); });
-        state.purchaseData.forEach(r => { const m = getMonth(r.date); if (m) months.add(m); });
+        const filterYear = (state.currentPeriod === 'yearly' && state.selectedSubPeriod) ? state.selectedSubPeriod : null;
+        const addIfMatch = (dateStr) => {
+            const m = getMonth(dateStr);
+            if (!m) return;
+            if (filterYear && !m.startsWith(`${filterYear}-`)) return;
+            months.add(m);
+        };
+        state.salesData.forEach(r => addIfMatch(r.date));
+        state.cardSalesData.forEach(r => addIfMatch(r.date));
+        state.purchaseData.forEach(r => addIfMatch(r.date));
         const sortedMonths = [...months].sort();
 
         const salesByMonth = {};
@@ -2920,28 +2981,39 @@
         sortedMonths.forEach(m => { salesByMonth[m] = 0; purchasesByMonth[m] = 0; });
         state.salesData.forEach(r => {
             const m = getMonth(r.date);
-            if (m) salesByMonth[m] = (salesByMonth[m] || 0) + r.totalAmount;
+            if (m && m in salesByMonth) salesByMonth[m] += r.totalAmount;
         });
         state.cardSalesData.forEach(r => {
             const m = getMonth(r.date);
-            if (m) salesByMonth[m] = (salesByMonth[m] || 0) + r.totalAmount;
+            if (m && m in salesByMonth) salesByMonth[m] += r.totalAmount;
         });
         state.purchaseData.forEach(r => {
             const m = getMonth(r.date);
-            if (m) purchasesByMonth[m] = (purchasesByMonth[m] || 0) + r.totalAmount;
+            if (m && m in purchasesByMonth) purchasesByMonth[m] += r.totalAmount;
         });
 
-        const profitData = sortedMonths.map(m => ({
-            label: parseInt(m.split('-')[1]) + '월',
-            sales: salesByMonth[m] || 0,
-            purchases: purchasesByMonth[m] || 0,
-            profit: (salesByMonth[m] || 0) - (purchasesByMonth[m] || 0),
-            key: m
-        }));
+        const uniqueYears = new Set(sortedMonths.map(m => m.split('-')[0]));
+        const hasMultipleYears = uniqueYears.size > 1;
+        const profitData = sortedMonths.map(m => {
+            const [yr, mo] = m.split('-');
+            return {
+                label: hasMultipleYears ? `${yr}.${parseInt(mo)}월` : `${parseInt(mo)}월`,
+                sales: salesByMonth[m] || 0,
+                purchases: purchasesByMonth[m] || 0,
+                profit: (salesByMonth[m] || 0) - (purchasesByMonth[m] || 0),
+                key: m
+            };
+        });
 
         const chartHeader = document.getElementById('dashboard-report-header-text');
         if (chartHeader) {
-            chartHeader.innerHTML = `2026년 상반기 월별 현황입니다.`;
+            if (filterYear) {
+                chartHeader.innerHTML = `${filterYear}년 월별 현황입니다.`;
+            } else if (uniqueYears.size === 1) {
+                chartHeader.innerHTML = `${[...uniqueYears][0]}년 월별 현황입니다.`;
+            } else {
+                chartHeader.innerHTML = `전체 기간 월별 현황입니다.`;
+            }
         }
 
         updateSalesTrendChart('dashboard-sales-trend-chart', profitData);
@@ -4133,7 +4205,9 @@
             if (!m) return false;
             const year = m[1];
             const month = parseInt(m[2], 10);
-            if (state.currentPeriod === 'monthly') {
+            if (state.currentPeriod === 'yearly') {
+                return year === state.selectedSubPeriod;
+            } else if (state.currentPeriod === 'monthly') {
                 return `${year}-${m[2]}` === state.selectedSubPeriod;
             } else if (state.currentPeriod === 'quarterly') {
                 const q = Math.ceil(month / 3);
@@ -4516,7 +4590,9 @@
         if (applyYearFilter && state.ngsReportYear && state.ngsReportYear !== 'all') {
             list = list.filter(r => r.year === state.ngsReportYear);
         }
-        if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
+        if (state.currentPeriod === 'yearly' && state.selectedSubPeriod) {
+            list = list.filter(r => r.year === state.selectedSubPeriod);
+        } else if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
             list = list.filter(r => r.month === state.selectedSubPeriod);
         } else if (state.currentPeriod === 'quarterly' && state.selectedSubPeriod) {
             list = list.filter(r => r.quarter === state.selectedSubPeriod);
@@ -4611,7 +4687,9 @@
         const negSkuCount = skuSummary.filter(i => i.stockQty < 0).length;
 
         let scopeLabel = '전체 기간';
-        if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
+        if (state.currentPeriod === 'yearly' && state.selectedSubPeriod) {
+            scopeLabel = getYearLabel(state.selectedSubPeriod);
+        } else if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
             scopeLabel = getMonthLabel(state.selectedSubPeriod);
         } else if (state.currentPeriod === 'quarterly' && state.selectedSubPeriod) {
             scopeLabel = getQuarterLabel(state.selectedSubPeriod);
@@ -5340,7 +5418,9 @@
 
         // 기간 필터 적용
         let filteredMonthlyData = allMonthlyData;
-        if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
+        if (state.currentPeriod === 'yearly' && state.selectedSubPeriod) {
+            filteredMonthlyData = allMonthlyData.filter(d => d.monthKey.startsWith(`${state.selectedSubPeriod}-`));
+        } else if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
             filteredMonthlyData = allMonthlyData.filter(d => d.monthKey === state.selectedSubPeriod);
         } else if (state.currentPeriod === 'quarterly' && state.selectedSubPeriod) {
             filteredMonthlyData = allMonthlyData.filter(d => {
@@ -5617,13 +5697,13 @@
         document.getElementById('page-title').textContent = title;
         document.getElementById('page-desc').textContent = desc;
 
-        // 뷰 전환 시 기간 드롭다운 갱신 (월별/분기별 모드인 경우)
+        // 뷰 전환 시 기간 드롭다운 갱신 (연도별/월별/분기별 모드인 경우)
         if (state.currentPeriod !== 'all') {
             const subSelect = document.getElementById('sub-period-select');
             if (subSelect) {
                 const periods = getAvailablePeriods(state.currentPeriod);
                 subSelect.innerHTML = periods.map(p => {
-                    const label = state.currentPeriod === 'monthly' ? getMonthLabel(p) : getQuarterLabel(p);
+                    const label = getSubPeriodLabel(state.currentPeriod, p);
                     return `<option value="${p}">${label}</option>`;
                 }).join('');
                 if (!periods.includes(state.selectedSubPeriod)) {
@@ -5672,7 +5752,7 @@
             subSelector.style.display = 'block';
             const periods = getAvailablePeriods(period);
             subSelect.innerHTML = periods.map(p => {
-                const label = period === 'monthly' ? getMonthLabel(p) : getQuarterLabel(p);
+                const label = getSubPeriodLabel(period, p);
                 return `<option value="${p}">${label}</option>`;
             }).join('');
             state.selectedSubPeriod = periods[0] || null;
@@ -6028,10 +6108,12 @@
 
         // 2. 신용카드 매입 기간별 필터링 기능
         function getFilteredVatCardData() {
-            if (state.currentPeriod === 'all') return state.vatCardData;
+            if (state.currentPeriod === 'all' || !state.selectedSubPeriod) return state.vatCardData;
             
             return state.vatCardData.filter(row => {
-                if (state.currentPeriod === 'monthly') {
+                if (state.currentPeriod === 'yearly') {
+                    return row.month && row.month.substring(0, 4) === state.selectedSubPeriod;
+                } else if (state.currentPeriod === 'monthly') {
                     return row.month === state.selectedSubPeriod;
                 } else if (state.currentPeriod === 'quarterly') {
                     const monthNum = parseInt(row.month.substring(5, 7), 10);
@@ -7041,12 +7123,19 @@
 
     function buildDashboardSummarySheet() {
         const isQuarterly = state.currentPeriod === 'quarterly';
+        const filterYear = (state.currentPeriod === 'yearly' && state.selectedSubPeriod) ? state.selectedSubPeriod : null;
         const bucketSet = new Set();
         const getKey = isQuarterly ? getQuarter : getMonth;
+        const addBucket = (dateStr) => {
+            const k = getKey(dateStr);
+            if (!k) return;
+            if (filterYear && !k.startsWith(`${filterYear}-`)) return;
+            bucketSet.add(k);
+        };
 
-        state.salesData.forEach(r => { const k = getKey(r.date); if (k) bucketSet.add(k); });
-        state.cardSalesData.forEach(r => { const k = getKey(r.date); if (k) bucketSet.add(k); });
-        state.purchaseData.forEach(r => { const k = getKey(r.date); if (k) bucketSet.add(k); });
+        state.salesData.forEach(r => addBucket(r.date));
+        state.cardSalesData.forEach(r => addBucket(r.date));
+        state.purchaseData.forEach(r => addBucket(r.date));
         const sortedKeys = [...bucketSet].sort();
 
         const salesByKey = {};
@@ -7054,9 +7143,9 @@
         const purchasesByKey = {};
         sortedKeys.forEach(k => { salesByKey[k] = 0; cardByKey[k] = 0; purchasesByKey[k] = 0; });
 
-        state.salesData.forEach(r => { const k = getKey(r.date); if (k) salesByKey[k] += (r.totalAmount || 0); });
-        state.cardSalesData.forEach(r => { const k = getKey(r.date); if (k) cardByKey[k] += (r.totalAmount || 0); });
-        state.purchaseData.forEach(r => { const k = getKey(r.date); if (k) purchasesByKey[k] += (r.totalAmount || 0); });
+        state.salesData.forEach(r => { const k = getKey(r.date); if (k && k in salesByKey) salesByKey[k] += (r.totalAmount || 0); });
+        state.cardSalesData.forEach(r => { const k = getKey(r.date); if (k && k in cardByKey) cardByKey[k] += (r.totalAmount || 0); });
+        state.purchaseData.forEach(r => { const k = getKey(r.date); if (k && k in purchasesByKey) purchasesByKey[k] += (r.totalAmount || 0); });
 
         const rows = sortedKeys.map(k => {
             const label = isQuarterly ? `${k.split('-Q')[0]}년 ${k.split('-Q')[1]}분기` : `${k.split('-')[0]}년 ${parseInt(k.split('-')[1], 10)}월`;
@@ -7124,7 +7213,9 @@
             return { monthKey: m, label, totalSales, purchaseSupply, grossProfit, labor: fixed.labor, office: fixed.office, vendor: fixed.vendor, fixedTotal: fixed.total, netProfit, profitRate };
         });
 
-        if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
+        if (state.currentPeriod === 'yearly' && state.selectedSubPeriod) {
+            monthly = monthly.filter(d => d.monthKey.startsWith(`${state.selectedSubPeriod}-`));
+        } else if (state.currentPeriod === 'monthly' && state.selectedSubPeriod) {
             monthly = monthly.filter(d => d.monthKey === state.selectedSubPeriod);
         } else if (state.currentPeriod === 'quarterly' && state.selectedSubPeriod) {
             monthly = monthly.filter(d => {
@@ -7213,8 +7304,9 @@
     }
 
     function getFilteredVatCardList() {
-        if (state.currentPeriod === 'all') return state.vatCardData || [];
+        if (state.currentPeriod === 'all' || !state.selectedSubPeriod) return state.vatCardData || [];
         return (state.vatCardData || []).filter(row => {
+            if (state.currentPeriod === 'yearly') return row.month && row.month.substring(0, 4) === state.selectedSubPeriod;
             if (state.currentPeriod === 'monthly') return row.month === state.selectedSubPeriod;
             if (state.currentPeriod === 'quarterly') {
                 const monthNum = parseInt(row.month.substring(5, 7), 10);
