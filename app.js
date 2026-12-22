@@ -964,7 +964,7 @@
             const savedNgsInvSales = localStorage.getItem('custom_ngs_inv_sales_data');
 
             // TWIST 결산 서버 CSV 교체 시 1회성 브라우저 캐시 초기화용 버전 키
-            const TWIST_DATA_VERSION = '20261222_rev1';
+            const TWIST_DATA_VERSION = '20261223_rev2';
             if (localStorage.getItem('twist_data_version') !== TWIST_DATA_VERSION) {
                 localStorage.removeItem('custom_twist_purchase_data');
                 localStorage.removeItem('custom_twist_sales_data');
