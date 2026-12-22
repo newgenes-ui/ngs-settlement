@@ -4800,6 +4800,7 @@
                             <th class="text-center">판매수량</th>
                             <th class="text-right">판매금액</th>
                             <th class="text-center">재고수량</th>
+                            <th class="text-right">재고평가금액</th>
                             <th class="text-center">상태</th>
                         </tr>
                     `;
@@ -4822,6 +4823,7 @@
                             <td class="text-center" style="font-weight:600;color:var(--accent-indigo);">${c.totalSoldQty.toLocaleString()}개<br><span style="font-size:0.74rem;color:var(--text-tertiary);">(${soldRate}%)</span></td>
                             <td class="text-right" style="font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${c.totalSoldAmount.toLocaleString()}원</td>
                             <td class="text-center" style="font-weight:800;color:${c.totalStockQty <= 5 ? 'var(--accent-rose)' : 'var(--text-primary)'}">${c.totalStockQty.toLocaleString()}개</td>
+                            <td class="text-right" style="font-variant-numeric:tabular-nums;font-weight:700;color:var(--text-primary);">${c.totalStockValue.toLocaleString()}원</td>
                             <td class="text-center">${makeStatusBadge(c.totalStockQty)}</td>
                         </tr>
                     `;
@@ -4841,6 +4843,7 @@
                             <td class="text-center" style="font-weight:800;color:var(--accent-indigo);">${gAll.soldQty.toLocaleString()}개</td>
                             <td class="text-right" style="font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent-indigo);">${gAll.soldAmount.toLocaleString()}원</td>
                             <td class="text-center" style="font-weight:800;">${gAll.stockQty.toLocaleString()}개</td>
+                            <td class="text-right" style="font-weight:800;font-variant-numeric:tabular-nums;color:var(--text-primary);">${gAll.stockValue.toLocaleString()}원</td>
                             <td class="text-center" style="font-weight:800;color:var(--text-tertiary);">-</td>
                         </tr>
                     `;
@@ -4857,7 +4860,7 @@
                             <th class="text-center">판매수량</th>
                             <th class="text-right">판매금액</th>
                             <th class="text-center">재고수량</th>
-                            <th class="text-right">재고금액</th>
+                            <th class="text-right">재고평가금액</th>
                             <th class="text-center">상태</th>
                         </tr>
                     `;
@@ -8750,7 +8753,7 @@
         const { categories, groupTotals } = computeExtInventoryModel();
         if (groupKey === 'all') {
             const displayList = categories.filter(c => c.totalBuyQty > 0 || c.totalSoldQty > 0);
-            const aoa = [['품목코드', '2026년 매입수량', '2026년 재고수량', '2027년 매입수량', '2027년 재고수량', '별도수량', '별도 재고수량', '판매수량', '소진율', '판매금액', '재고수량', '상태']];
+            const aoa = [['품목코드', '2026년 매입수량', '2026년 재고수량', '2027년 매입수량', '2027년 재고수량', '별도수량', '별도 재고수량', '판매수량', '소진율', '판매금액', '재고수량', '재고평가금액', '상태']];
             displayList.forEach(c => {
                 const soldRate = c.totalBuyQty > 0 ? (c.totalSoldQty / c.totalBuyQty) : 0;
                 const status = c.totalStockQty <= 0 ? '품절' : (c.totalStockQty <= 5 ? '재고 부족' : '보유중');
@@ -8759,7 +8762,7 @@
                     c.groups.pre2026.buyQty, c.groups.pre2026.stockQty,
                     c.groups.pre2027.buyQty, c.groups.pre2027.stockQty,
                     c.groups.separate.buyQty, c.groups.separate.stockQty,
-                    c.totalSoldQty, soldRate, c.totalSoldAmount, c.totalStockQty, status
+                    c.totalSoldQty, soldRate, c.totalSoldAmount, c.totalStockQty, c.totalStockValue, status
                 ]);
             });
             const g26 = groupTotals.pre2026, g27 = groupTotals.pre2027, gSep = groupTotals.separate, gAll = groupTotals.all;
@@ -8768,7 +8771,7 @@
                 g26.buyQty, g26.stockQty,
                 g27.buyQty, g27.stockQty,
                 gSep.buyQty, gSep.stockQty,
-                gAll.soldQty, gAll.buyQty > 0 ? (gAll.soldQty / gAll.buyQty) : 0, gAll.soldAmount, gAll.stockQty, ''
+                gAll.soldQty, gAll.buyQty > 0 ? (gAll.soldQty / gAll.buyQty) : 0, gAll.soldAmount, gAll.stockQty, gAll.stockValue, ''
             ]);
             return createExcelSheet(aoa, [8]);
         }
@@ -8779,7 +8782,7 @@
         });
         const g = groupTotals[groupKey];
         const qtyLabel = groupKey === 'pre2026' ? '2026년 매입수량' : (groupKey === 'pre2027' ? '2027년 매입수량' : '별도수량');
-        const aoa = [['품목코드', '매입단가(공급가)', qtyLabel, '매입금액(VAT)', '판매수량', '소진율', '판매금액', '재고수량', '재고금액', '상태']];
+        const aoa = [['품목코드', '매입단가(공급가)', qtyLabel, '매입금액(VAT)', '판매수량', '소진율', '판매금액', '재고수량', '재고평가금액', '상태']];
         displayList.forEach(c => {
             const b = c.groups[groupKey];
             const soldRate = b.buyQty > 0 ? (b.soldQty / b.buyQty) : 0;
