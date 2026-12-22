@@ -7,8 +7,8 @@
     // ===== 상태 관리 =====
     const state = {
         currentView: 'dashboard',
-        currentPeriod: 'all',    // 'all' | 'yearly' | 'quarterly' | 'monthly'
-        selectedSubPeriod: null,
+        currentPeriod: 'yearly',    // 'all' | 'yearly' | 'quarterly' | 'monthly'
+        selectedSubPeriod: String(new Date().getFullYear()),
         salesData: [],
         cardSalesData: [],
         purchaseData: [],
@@ -1035,7 +1035,7 @@
 
             const [salesText, cardText, purchaseText, extPurchaseText, extSalesText, nujenPurchaseText, nujenSalesText, extInvPurchaseText, extInvSalesText, extInvAddPurchaseItems, ngsInvPurchaseText, ngsInvSalesText, twistPurchaseText, twistSalesText] = await Promise.all(fetches);
 
-            const cutoffDate = "2026/12/31";
+            const cutoffDate = `${Math.max(2026, new Date().getFullYear())}/12/31`;
             function filterCutoff(d, dateField) {
                 if (!d[dateField]) return true;
                 const clean = d[dateField].split(' ')[0].replace(/-/g, '/');
@@ -2032,6 +2032,11 @@
                 else if (periodType === 'monthly' && d.month) periods.add(d.month);
                 else if (periodType === 'quarterly' && d.quarter) periods.add(d.quarter);
             });
+        }
+
+        // 연도별 모드에서는 현재 연도(예: 2026년, 2027년 1월 1일 이후 2027년)를 항상 선택지에 포함
+        if (periodType === 'yearly') {
+            periods.add(String(new Date().getFullYear()));
         }
 
         return [...periods].filter(Boolean).sort().reverse();
@@ -6620,7 +6625,9 @@
 
         // 뷰 전환 시 기간 드롭다운 갱신 (연도별/월별/분기별 모드인 경우)
         if (state.currentPeriod !== 'all') {
+            const subSelector = document.getElementById('sub-period-selector');
             const subSelect = document.getElementById('sub-period-select');
+            if (subSelector) subSelector.style.display = 'block';
             if (subSelect) {
                 const periods = getAvailablePeriods(state.currentPeriod);
                 subSelect.innerHTML = periods.map(p => {
@@ -6628,7 +6635,10 @@
                     return `<option value="${p}">${label}</option>`;
                 }).join('');
                 if (!periods.includes(state.selectedSubPeriod)) {
-                    state.selectedSubPeriod = periods[0] || null;
+                    const currentYear = String(new Date().getFullYear());
+                    state.selectedSubPeriod = (state.currentPeriod === 'yearly' && periods.includes(currentYear))
+                        ? currentYear
+                        : (periods[0] || null);
                 }
                 if (state.selectedSubPeriod) subSelect.value = state.selectedSubPeriod;
             }
@@ -6677,7 +6687,13 @@
                 const label = getSubPeriodLabel(period, p);
                 return `<option value="${p}">${label}</option>`;
             }).join('');
-            state.selectedSubPeriod = periods[0] || null;
+            const currentYear = String(new Date().getFullYear());
+            if (period === 'yearly' && periods.includes(currentYear)) {
+                state.selectedSubPeriod = currentYear;
+            } else {
+                state.selectedSubPeriod = periods[0] || null;
+            }
+            if (state.selectedSubPeriod) subSelect.value = state.selectedSubPeriod;
         }
 
         renderCurrentView();
@@ -8947,13 +8963,26 @@
         bindEvents();
         setupShareButton();
 
+        // 기본 기간: 현재 연도(예: 2026년, 내년 1월 1일부터는 자동으로 2027년)
+        const currentYear = String(new Date().getFullYear());
+        state.currentPeriod = 'yearly';
+        state.selectedSubPeriod = currentYear;
+        document.querySelectorAll('.period-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.period === 'yearly');
+        });
+        const initSubSelector = document.getElementById('sub-period-selector');
+        const initSubSelect = document.getElementById('sub-period-select');
+        if (initSubSelector && initSubSelect) {
+            const initPeriods = getAvailablePeriods('yearly');
+            initSubSelector.style.display = 'block';
+            initSubSelect.innerHTML = initPeriods.map(p => `<option value="${p}">${getSubPeriodLabel('yearly', p)}</option>`).join('');
+            initSubSelect.value = initPeriods.includes(currentYear) ? currentYear : (initPeriods[0] || currentYear);
+            state.selectedSubPeriod = initSubSelect.value;
+        }
+
         // Save and restore active view across refreshes/saves
         const savedView = sessionStorage.getItem('current_view') || 'dashboard';
-        if (savedView === 'dashboard') {
-            renderDashboard();
-        } else {
-            switchView(savedView);
-        }
+        switchView(savedView);
 
         // 로딩 완료
         setTimeout(() => {
