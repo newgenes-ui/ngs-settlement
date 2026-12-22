@@ -4793,7 +4793,6 @@
                 if (thead) {
                     thead.innerHTML = `
                         <tr>
-                            <th>품목명</th>
                             <th>품목코드</th>
                             <th class="text-center">2026년 매입수량</th>
                             <th class="text-center">2027년 매입수량</th>
@@ -4816,8 +4815,7 @@
                     const soldRate = c.totalBuyQty > 0 ? ((c.totalSoldQty / c.totalBuyQty) * 100).toFixed(1) : '0.0';
                     return `
                         <tr>
-                            <td style="font-weight:700;">${c.name}</td>
-                            <td style="font-family:monospace;font-size:0.82rem;color:var(--text-secondary);">${c.code}</td>
+                            <td style="font-family:monospace;font-size:0.86rem;font-weight:700;color:var(--text-primary);" title="${escapeHtmlNgs(c.name)}">${c.code}</td>
                             <td class="text-center">${fmtQtyCell(c.groups.pre2026, '#4f46e5')}</td>
                             <td class="text-center">${fmtQtyCell(c.groups.pre2027, '#059669')}</td>
                             <td class="text-center">${fmtQtyCell(c.groups.separate, '#d97706')}</td>
@@ -4836,7 +4834,7 @@
                     const gAll = groupTotals.all;
                     tfoot.innerHTML = `
                         <tr class="total-row">
-                            <td colspan="2" class="text-center" style="font-weight:800;">합계</td>
+                            <td class="text-center" style="font-weight:800;">합계</td>
                             <td class="text-center" style="font-weight:800;">${g26.buyQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:#4f46e5;">재고 ${g26.stockQty.toLocaleString()}개</span></td>
                             <td class="text-center" style="font-weight:800;">${g27.buyQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:#059669;">재고 ${g27.stockQty.toLocaleString()}개</span></td>
                             <td class="text-center" style="font-weight:800;">${gSep.buyQty.toLocaleString()}개<br><span style="font-size:0.73rem;color:#d97706;">재고 ${gSep.stockQty.toLocaleString()}개</span></td>
@@ -4852,7 +4850,6 @@
                 if (thead) {
                     thead.innerHTML = `
                         <tr>
-                            <th>품목명</th>
                             <th>품목코드</th>
                             <th class="text-right">매입단가(공급가)</th>
                             <th class="text-center">${qtyColLabel}</th>
@@ -4877,8 +4874,7 @@
                     const unitPriceText = b.unitPrice > 0 ? `${b.unitPrice.toLocaleString()}원` : '<span style="color:var(--text-tertiary);">무상</span>';
                     return `
                         <tr>
-                            <td style="font-weight:700;">${c.name}</td>
-                            <td style="font-family:monospace;font-size:0.82rem;color:var(--text-secondary);">${c.code}</td>
+                            <td style="font-family:monospace;font-size:0.86rem;font-weight:700;color:var(--text-primary);" title="${escapeHtmlNgs(c.name)}">${c.code}</td>
                             <td class="text-right" style="font-variant-numeric:tabular-nums;color:var(--text-secondary);">${unitPriceText}</td>
                             <td class="text-center" style="font-weight:600;">${b.buyQty.toLocaleString()}개</td>
                             <td class="text-right" style="font-variant-numeric:tabular-nums;">${b.buyAmount.toLocaleString()}원</td>
@@ -4896,7 +4892,7 @@
                     const totRate = g.buyQty > 0 ? ((g.soldQty / g.buyQty) * 100).toFixed(1) : '0.0';
                     tfoot.innerHTML = `
                         <tr class="total-row">
-                            <td colspan="3" class="text-center" style="font-weight:800;">${g.label} 합계</td>
+                            <td colspan="2" class="text-center" style="font-weight:800;">${g.label} 합계</td>
                             <td class="text-center" style="font-weight:800;">${g.buyQty.toLocaleString()}개</td>
                             <td class="text-right" style="font-weight:800;font-variant-numeric:tabular-nums;">${g.buyAmount.toLocaleString()}원</td>
                             <td class="text-center" style="font-weight:800;color:var(--accent-indigo);">${g.soldQty.toLocaleString()}개 (${totRate}%)</td>
@@ -8754,12 +8750,12 @@
         const { categories, groupTotals } = computeExtInventoryModel();
         if (groupKey === 'all') {
             const displayList = categories.filter(c => c.totalBuyQty > 0 || c.totalSoldQty > 0);
-            const aoa = [['품목명', '품목코드', '2026년 매입수량', '2026년 재고수량', '2027년 매입수량', '2027년 재고수량', '별도수량', '별도 재고수량', '판매수량', '소진율', '판매금액', '재고수량', '상태']];
+            const aoa = [['품목코드', '2026년 매입수량', '2026년 재고수량', '2027년 매입수량', '2027년 재고수량', '별도수량', '별도 재고수량', '판매수량', '소진율', '판매금액', '재고수량', '상태']];
             displayList.forEach(c => {
                 const soldRate = c.totalBuyQty > 0 ? (c.totalSoldQty / c.totalBuyQty) : 0;
                 const status = c.totalStockQty <= 0 ? '품절' : (c.totalStockQty <= 5 ? '재고 부족' : '보유중');
                 aoa.push([
-                    c.name, c.code,
+                    c.code,
                     c.groups.pre2026.buyQty, c.groups.pre2026.stockQty,
                     c.groups.pre2027.buyQty, c.groups.pre2027.stockQty,
                     c.groups.separate.buyQty, c.groups.separate.stockQty,
@@ -8768,13 +8764,13 @@
             });
             const g26 = groupTotals.pre2026, g27 = groupTotals.pre2027, gSep = groupTotals.separate, gAll = groupTotals.all;
             aoa.push([
-                '합계', '',
+                '합계',
                 g26.buyQty, g26.stockQty,
                 g27.buyQty, g27.stockQty,
                 gSep.buyQty, gSep.stockQty,
                 gAll.soldQty, gAll.buyQty > 0 ? (gAll.soldQty / gAll.buyQty) : 0, gAll.soldAmount, gAll.stockQty, ''
             ]);
-            return createExcelSheet(aoa, [9]);
+            return createExcelSheet(aoa, [8]);
         }
 
         const displayList = categories.filter(c => {
@@ -8783,15 +8779,15 @@
         });
         const g = groupTotals[groupKey];
         const qtyLabel = groupKey === 'pre2026' ? '2026년 매입수량' : (groupKey === 'pre2027' ? '2027년 매입수량' : '별도수량');
-        const aoa = [['품목명', '품목코드', '매입단가(공급가)', qtyLabel, '매입금액(VAT)', '판매수량', '소진율', '판매금액', '재고수량', '재고금액', '상태']];
+        const aoa = [['품목코드', '매입단가(공급가)', qtyLabel, '매입금액(VAT)', '판매수량', '소진율', '판매금액', '재고수량', '재고금액', '상태']];
         displayList.forEach(c => {
             const b = c.groups[groupKey];
             const soldRate = b.buyQty > 0 ? (b.soldQty / b.buyQty) : 0;
             const status = b.stockQty <= 0 ? '품절' : (b.stockQty <= 5 ? '재고 부족' : '보유중');
-            aoa.push([c.name, c.code, b.unitPrice, b.buyQty, b.buyAmount, b.soldQty, soldRate, b.soldAmount, b.stockQty, b.stockValue, status]);
+            aoa.push([c.code, b.unitPrice, b.buyQty, b.buyAmount, b.soldQty, soldRate, b.soldAmount, b.stockQty, b.stockValue, status]);
         });
-        aoa.push([`${g.label} 합계`, '', '', g.buyQty, g.buyAmount, g.soldQty, g.buyQty > 0 ? (g.soldQty / g.buyQty) : 0, g.soldAmount, g.stockQty, g.stockValue, '']);
-        return createExcelSheet(aoa, [6]);
+        aoa.push([`${g.label} 합계`, '', g.buyQty, g.buyAmount, g.soldQty, g.buyQty > 0 ? (g.soldQty / g.buyQty) : 0, g.soldAmount, g.stockQty, g.stockValue, '']);
+        return createExcelSheet(aoa, [5]);
     }
 
     function buildExtInvAddPurchaseSheet(ignoreFilter = false) {
